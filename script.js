@@ -156,9 +156,14 @@
     return { attach, manualClickValue };
   })();
 
+  function escapeHTML(value) {
+    return String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+  }
+
   class Game {
     constructor() {
-      this.currentVersion = "1.5.4";
+      this.currentVersion = "1.5.5";
       this.saveVersion = 1;
       this.productionStateVersion = 0;
       this.productionSnapshotContext = null;
@@ -983,7 +988,17 @@
 
       // Legacy quests object for backward compatibility during migration
       this.quests = {};
-      this.isMobile = window.innerWidth <= 768;
+      const mobile = window.matchMedia("(max-width: 768px)");
+      this.isMobile = mobile.matches;
+      mobile.addEventListener("change", event => {
+        this.isMobile = event.matches;
+        this._hideItemInfo?.();
+        this.closeAllMobileMenus();
+        this.selectMobilePage("donut");
+        for (const id of ["settings-menu", "stats-menu", "information-menu", "guides-menu"]) {
+          document.getElementById(id)?.classList.add("hidden");
+        }
+      });
       // Quest sistemini başlat
       this.setupQuestSystem();
       this.setupMobileMenus();
@@ -1131,16 +1146,7 @@
         "donutCoin.webp",
 
         // Upgrade görselleri
-        ...this.upgrades.cursor.map((u) => u.img),
-        ...this.upgrades.baker.map((u) => u.img),
-        ...this.upgrades.farm.map((u) => u.img),
-        ...this.upgrades.mine.map((u) => u.img),
-        ...this.upgrades.factory.map((u) => u.img),
-        ...this.upgrades.logisticCenter.map((u) => u.img),
-        ...this.upgrades.powerPlant.map((u) => u.img),
-        ...this.upgrades.nature.map((u) => u.img),
-        ...this.upgrades.nonItemUpgrades.map((u) => u.img),
-        ...this.upgrades.donutUpgrades.map((u) => u.img),
+        ...Object.values(this.upgrades).flatMap(group => group.map(u => u.img)),
 
         // Bina görselleri
         "cursor.webp",
@@ -1205,10 +1211,15 @@
       this.loadGame();
       this.updateBakeryName();
       this.setupDonutCoin();
+      this.updateDonutCoinDisplay();
+      this.setupPreferences();
+      this.setupKeyboard();
       this.setupSaveLifecycle();
 
       // Zamanlayıcıları optimize et
-      setInterval(this._throttle(this.saveGame.bind(this), 60000), 180000);
+      setInterval(() => {
+        if (this.canPresent() && !this.saveWritesBlocked) this.saveGame({ silent: true });
+      }, 30000);
       this.startPresentationPolling();
       this.startGameLoop();
 
@@ -1228,6 +1239,15 @@
         );
 
         storeItem.addEventListener("mouseenter", showItemInfoThrottled);
+        const info = document.createElement("button");
+        info.className = "building-details";
+        info.textContent = "i";
+        info.setAttribute("aria-label", "Building details");
+        info.addEventListener("click", event => {
+          event.stopPropagation();
+          this.showItemInfo(itemKey, true);
+        });
+        storeItem.append(info);
 
         storeItem.addEventListener(
           "click",
@@ -1432,8 +1452,9 @@
         // Unlock koşulu: Binadan en az 1 tane varsa VEYA Toplam Kazanılan Donut >= Şimdiki Fiyatın %75'i
         const isUnlocked =
           itemData.count > 0 ||
-          this.totalDonutsEarned >= itemData.baseCost * 0.75;
+          this.totalDonutsEarned >= itemData.baseCost * this.buildingDiscount() * 0.75;
 
+        storeItem.inert = !isUnlocked;
         if (isUnlocked) {
           // Durum: Açık (Revealed)
           if (
@@ -1999,7 +2020,8 @@
             const speed = !state.inactive
               ? activeSpeed
               : eligible > 0
-                ? this.OFFLINE_EFFICIENCY
+                ? this.OFFLINE_EFFICIENCY *
+                  (this.hasFarmBuff("OFFLINE") ? this.farmState.buffs.OFFLINE.strength : 1)
                 : 0;
             const production = this.getProductionBreakdown(cursor);
             let next = Math.min(
@@ -2166,7 +2188,7 @@
         const cycles = this.getFarmCareCycles(type);
         const rate = normalRate * (cycles > 0 ? fs.careBonus.modifier : 1);
         const threshold =
-          this.getFarmCount() >= 60 && fs.mastery.level >= 13 ? cap * 0.8 : cap;
+          this.canAutoCollect() ? cap * 0.8 : cap;
         if (rate > 0) {
           boundary(
             now +
@@ -2481,6 +2503,14 @@
       };
     }
 
+    hasFarmBuff(category) {
+      return this.farmState.buffs[category]?.remaining > 0;
+    }
+
+    buildingDiscount() {
+      return this.hasFarmBuff("COST") ? Math.min(1, this.farmState.buffs.COST.strength) : 1;
+    }
+
     getFarmCount() {
       return this.items.farm.count;
     }
@@ -2569,6 +2599,20 @@
       return cap;
     }
 
+    awardPassport() {
+      const candidates = this.farmState.animals.filter(a => !a.passport);
+      if (!candidates.length) {
+        this.gainMasteryXP(25);
+        this.showFarmNotification("No free passport slots. +25 mastery XP.");
+        return;
+      }
+      const animal = candidates[Math.floor(this.timeRandom() * candidates.length)];
+      const passport = this.farmPassports[Math.floor(this.timeRandom() * this.farmPassports.length)];
+      animal.passport = passport.id;
+      this.showFarmNotification("Found passport: " + passport.name + "!");
+      this._forceBarnFullRender();
+    }
+
     getAnimalCost(type) {
       const def = this.farmAnimalDefs[type];
       const owned = this.farmState.animals.filter(
@@ -2593,13 +2637,14 @@
       const animals = this.farmState.animals.filter(
         (a) => a.type === animalType,
       );
+      let bonus = 0;
       for (const animal of animals) {
         for (const traitId of animal.traits) {
           const tdef = this.farmTraitDefs.find((t) => t.id === traitId);
           if (tdef && tdef.effect.type === "sellPrice")
-            price *= 1 + tdef.effect.value;
+            bonus += tdef.effect.value;
           if (tdef && tdef.effect.type === "legendaryProd")
-            price *= 1 + tdef.effect.sellPrice;
+            bonus += tdef.effect.sellPrice;
         }
         // Variant sell bonus
         if (animal.variant) {
@@ -2607,13 +2652,13 @@
           const vdef = vdefs
             ? vdefs.find((v) => v.name === animal.variant)
             : null;
-          if (vdef && vdef.effect.sellPrice) price *= 1 + vdef.effect.sellPrice;
+          if (vdef && vdef.effect.sellPrice) bonus += vdef.effect.sellPrice;
         }
         // Passport sell bonus
-        if (animal.passport === "merchant") price *= 1.3;
-        if (animal.passport === "golden") price *= 1.1;
+        if (animal.passport === "merchant") bonus += 0.3;
+        if (animal.passport === "golden") bonus += 0.1;
       }
-      // PROD buff sell boost doesn't apply to sell prices per spec, only prod buff
+      if (animals.length) price *= 1 + bonus / animals.length;
       return Math.floor(price);
     }
 
@@ -3063,7 +3108,9 @@
       // Calculate donut reward
       let baseReward = 0;
       for (const [good, qty] of Object.entries(requirements)) {
-        baseReward += qty * this.getSellPrice(good) * 1.5;
+        const artisan = this.farmState.animals.some(a =>
+          this.farmAnimalDefs[a.type].good === good && a.passport === "artisan");
+        baseReward += qty * this.getSellPrice(good) * 1.5 * (artisan ? 1.2 : 1);
       }
       const donutReward = Math.floor(baseReward * rewardMult);
       // Presence bonuses apply once, not once per animal. Existing assignments stay frozen.
@@ -3087,7 +3134,10 @@
         for (const id of affixes) {
           const effect = this.farmAffixDefs.find((a) => a.id === id).effect;
           buffReward.duration *= effect.buffDurationMult || 1;
-          buffReward.strength *= effect.buffStrengthMult || 1;
+          const factor = effect.buffStrengthMult || 1;
+          buffReward.strength = buffReward.category === "COST"
+            ? 1 - (1 - buffReward.strength) * factor
+            : buffReward.strength * factor;
         }
         const star = this.getActiveFarmTraitEffect("contract_star");
         buffReward.duration *= 1 + (star?.buffDuration || 0);
@@ -3122,7 +3172,9 @@
       const base = this.farmBuffCategories[cat];
       return {
         category: cat,
-        strength: base.baseStrength * (1 + 0.02 * ml),
+        strength: cat === "COST"
+          ? 1 - (1 - base.baseStrength) * (1 + 0.02 * ml)
+          : base.baseStrength * (1 + 0.02 * ml),
         duration: base.baseDuration,
       };
     }
@@ -3264,12 +3316,9 @@
       this.settleBeforeMutation();
       const fs = this.farmState;
       const cat = buffData.category;
-      if (cat !== "PROD") {
-        this.showFarmNotification(
-          cat + " buffs are not available yet; no buff applied.",
-        );
-        return false;
-      }
+      if (!Object.hasOwn(this.farmBuffCategories, cat) ||
+          !Number.isFinite(buffData.strength) || buffData.strength <= 0 ||
+          !Number.isFinite(buffData.duration) || buffData.duration <= 0) return false;
       const current = fs.buffs[cat];
       const newBuff = {
         strength: buffData.strength,
@@ -3282,13 +3331,14 @@
         return;
       }
       // Replace check: new must be >10% stronger
-      const newScore = newBuff.strength * newBuff.remaining;
-      const curScore = current.strength * current.remaining;
+      const score = buff => (cat === "COST" ? 1 - buff.strength : buff.strength) * buff.remaining;
+      const newScore = score(newBuff);
+      const curScore = score(current);
       if (newScore > curScore * 1.1) {
         fs.buffs[cat] = newBuff;
       } else {
         const consolation = Math.floor(this.donutCount * 0.001);
-        this.creditDonuts(consolation, false);
+        this.creditDonuts(consolation);
         this.showFarmNotification(
           "Buff blocked. +" +
             this.formatNumber(consolation) +
@@ -3784,8 +3834,8 @@
       // Cooldowns begin after the program finishes, including a full-barn outcome.
       for (const parent of [parentA, parentB]) {
         const sturdy = this.getActiveFarmTraitEffect("sturdy", [parent]);
-        parent.breedCooldown =
-          3600 *
+        parent.breedCooldown = this.hasFarmBuff("QOL") ? 0 :
+          3600 * (parent.passport === "nomad" ? 0.5 : 1) *
           (1 + (sturdy?.value || 0)) *
           (fs.feedPlans[parent.type] === "ration" ? 0.75 : 1);
       }
@@ -3967,6 +4017,11 @@
         }
       }
 
+      for (const parent of [parentA, parentB]) {
+        if (parent.passport !== "scholar") continue;
+        const best = this._getBestTrait(parent.traits);
+        if (best && !traits.includes(best)) traits.unshift(best);
+      }
       return traits.slice(0, slots);
     }
 
@@ -4078,16 +4133,14 @@
         donutReward = Math.floor(cps * 900);
         this.addRandomGoods(5, 10);
         if (this.timeRandom() < 0.5) {
-          this.showFarmNotification("Passport rewards are not available yet.");
+          this.awardPassport();
         }
         this.gainMasteryXP(60);
       } else if (crate.tier === "epic") {
         donutReward = Math.floor(cps * 1800);
         this.addRandomGoods(5, 10);
         this.gainMasteryXP(150);
-        this.showFarmNotification(
-          "Epic crate! Passport rewards are not available yet.",
-        );
+        this.awardPassport();
       }
       this.creditDonuts(donutReward);
       this.showFarmNotification(
@@ -4130,9 +4183,14 @@
     }
 
     // --- Auto-collect (FC 60 + Mastery 13) ---
+    canAutoCollect() {
+      return this.hasFarmBuff("QOL") ||
+        (this.getFarmCount() >= 60 && this.farmState.mastery.level >= 13);
+    }
+
     tickAutoCollect() {
       const fs = this.farmState;
-      if (this.getFarmCount() < 60 || fs.mastery.level < 13) return;
+      if (!this.canAutoCollect()) return;
       for (const [type, def] of Object.entries(this.farmAnimalDefs)) {
         const good = def.good;
         const cap = this.getEffectiveStorageCap(good);
@@ -4180,8 +4238,8 @@
         PROD: "Production Buff: Increases all farm animal production speed.",
         COST: "Cost Buff: Reduces building purchase costs.",
         OFFLINE: "Offline Buff: Boosts offline donut production efficiency.",
-        QOL: "Quality of Life Buff: Auto-collect, instant breed queue.",
-        EVENT: "Event Buff: Special effects like 2x click value.",
+        QOL: "Quality of Life Buff: Auto-collect at 80% capacity and no cooldown for breeding completed during this bonus.",
+        EVENT: "Event Buff: Doubles click value.",
         // Care
         care: "Care Window: Every 12 min, a 90s window opens. Pet or feed your animals for production boosts!",
         carePet: "Pet & Groom: +25% production for 2 production cycles. Free!",
@@ -4219,14 +4277,9 @@
           "Offline Buff: Boosts offline donut production efficiency.",
         buff_QOL:
           "Quality of Life Buff: Auto-collect, instant breed queue, etc.",
-        buff_EVENT: "Event Buff: Special effects like 2x click value.",
+        buff_EVENT: "Event Buff: Doubles click value.",
       };
-      const unavailable = ["COST", "OFFLINE", "QOL", "EVENT"].some(
-        (cat) => key === cat || key === "buff_" + cat,
-      );
-      return unavailable
-        ? "Unavailable: this buff's effect is not implemented yet."
-        : tips[key] || "";
+      return tips[key] || "";
     }
 
     // --- Display Updates ---
@@ -4511,7 +4564,7 @@
         html += `
           <div class="farm-roster-row" data-animal-id="${animal.id}">
             <div class="farm-roster-name-wrap">
-              <span class="farm-roster-name" onclick="window._game.startRenameAnimal('${animal.id}')" title="Click to rename">${animal.name || tdef.name + " #" + animal.id.split("_").pop()}</span>
+              <span class="farm-roster-name" onclick="window._game.startRenameAnimal('${animal.id}')" title="Click to rename">${escapeHTML(animal.name || "") || tdef.name + " #" + animal.id.split("_").pop()}</span>
               ${animal.variant ? `<span class="farm-variant-tag" title="${variantDef ? variantDef.name + ": " + this.getVariantDescription(variantDef) : animal.variant}">${animal.variant}</span>` : ""}
               ${animal.passport ? `<span class="farm-passport-tag" title="${animal.passport}">${animal.passport}</span>` : ""}
               ${cooldownLeft > 0 ? `<span class="farm-cooldown-tag">${this.formatDuration(cooldownLeft)}</span>` : ""}
@@ -4548,7 +4601,7 @@
       if (!row) return;
       const nameEl = row.querySelector(".farm-roster-name");
       if (!nameEl) return;
-      const currentName = animal.name || animal.id;
+      const currentName = escapeHTML(animal.name || animal.id);
       nameEl.outerHTML = `<input class="farm-rename-input" type="text" value="${currentName}" maxlength="20" onblur="window._game.finishRenameAnimal('${animalId}',this.value)" onkeydown="if(event.key==='Enter')this.blur()" />`;
       const input = row.querySelector(".farm-rename-input");
       if (input) {
@@ -4636,7 +4689,7 @@
             </div>
             <div class="contract-reward">
               <img src="img/donutMoney.webp" class="donut-money-icon" /> ${this.formatNumber(contract.reward.donuts)}
-              ${contract.reward.buff ? `<span class="farm-buff-preview" title="${this.getFarmTooltip("buff_" + contract.reward.buff.category)}">${contract.reward.buff.category === "PROD" ? "+PROD" : contract.reward.buff.category + " (unavailable)"}</span>` : ""}
+              ${contract.reward.buff ? `<span class="farm-buff-preview" title="${this.getFarmTooltip("buff_" + contract.reward.buff.category)}">${"+" + contract.reward.buff.category}</span>` : ""}
             </div>
             <div class="contract-actions">
               <button class="farm-btn farm-btn-buy" onclick="window._game.acceptContract('${contract.id}')">Accept</button>
@@ -4668,7 +4721,7 @@
               </div>
               <div class="contract-reward" style="font-size:0.62rem;">
                 <img src="img/donutMoney.webp" class="donut-money-icon" style="width:12px;height:12px;" /> ${this.formatNumber(contract.reward.donuts)}
-                ${contract.reward.buff ? `<span class="farm-buff-preview" title="${this.getFarmTooltip("buff_" + contract.reward.buff.category)}">${contract.reward.buff.category === "PROD" ? "+PROD" : contract.reward.buff.category + " (unavailable)"}</span>` : ""}
+                ${contract.reward.buff ? `<span class="farm-buff-preview" title="${this.getFarmTooltip("buff_" + contract.reward.buff.category)}">${"+" + contract.reward.buff.category}</span>` : ""}
               </div>
               <div class="contract-active-progress">
                 <div class="farm-progress"><div class="farm-progress-bar ${isReady ? "bar-ready" : ""}" style="width:${pct}%"></div></div>
@@ -4787,8 +4840,8 @@
 
       return `<div class="breed-animal-card ${isSelected ? "selected" : ""} ${disabled ? "disabled" : ""}"
         onclick="${disabled ? "" : `window._game.selectBreedParent(${slotIndex},'${animal.id}')`}"
-        title="${animal.name}${animal.variant ? " (" + animal.variant + ")" : ""}${onCooldown ? " — Cooldown: " + this.formatDuration(Math.ceil(animal.breedCooldown)) : ""}">
-        <div class="breed-card-name">${animal.name}${isSelectedA ? " [A]" : ""}${isSelectedB ? " [B]" : ""}</div>
+        title="${escapeHTML(animal.name)}${animal.variant ? " (" + animal.variant + ")" : ""}${onCooldown ? " — Cooldown: " + this.formatDuration(Math.ceil(animal.breedCooldown)) : ""}">
+        <div class="breed-card-name">${escapeHTML(animal.name)}${isSelectedA ? " [A]" : ""}${isSelectedB ? " [B]" : ""}</div>
         <div class="breed-card-meta">
           ${traitDots}
           ${animal.variant ? `<span class="breed-card-variant">${animal.variant}</span>` : ""}
@@ -4885,9 +4938,9 @@
             </div>
             <div class="breed-slot-body">
               <div class="breed-active-parents">
-                <span class="breed-active-name">${parentA ? parentA.name : "?"}</span>
+                <span class="breed-active-name">${parentA ? escapeHTML(parentA.name) : "?"}</span>
                 <span class="breed-active-x">×</span>
-                <span class="breed-active-name">${parentB ? parentB.name : "?"}</span>
+                <span class="breed-active-name">${parentB ? escapeHTML(parentB.name) : "?"}</span>
               </div>
               <div class="farm-progress"><div class="farm-progress-bar" style="width:${pct}%"></div></div>
             </div>
@@ -4999,7 +5052,7 @@
         })
         .join("");
       return `<div class="breed-parent-info">
-        <div class="breed-parent-name">${animal.name}</div>
+        <div class="breed-parent-name">${escapeHTML(animal.name)}</div>
         ${animal.variant ? `<span class="farm-variant-tag">${animal.variant}</span>` : ""}
         <div class="breed-parent-traits">${traits || '<span style="color:rgba(255,234,182,0.25);font-size:0.55rem;">No traits</span>'}</div>
       </div>`;
@@ -5075,15 +5128,13 @@
       if (buffSlots) {
         let buffHtml = "";
         for (const cat of Object.keys(this.farmBuffCategories)) {
-          if (cat !== "PROD") {
-            buffHtml += `<div class="farm-buff-slot" title="${this.getFarmTooltip("buff_" + cat)}">${cat}: unavailable</div>`;
-            continue;
-          }
           const buff = fs.buffs[cat];
           if (buff && buff.remaining > 0) {
-            const mins = Math.floor(buff.remaining / 60);
-            const secs = Math.ceil(buff.remaining % 60);
-            buffHtml += `<div class="farm-buff-slot active" title="${this.getFarmTooltip("buff_" + cat)}">${cat}: x${buff.strength.toFixed(2)} <span class="farm-buff-timer">${mins}m ${secs}s</span></div>`;
+            const remaining = Math.ceil(buff.remaining);
+            const mins = Math.floor(remaining / 60);
+            const secs = remaining % 60;
+            const label = cat === "EVENT" ? "2× clicks" : cat === "QOL" ? "Auto-collect" : "×" + buff.strength.toFixed(2);
+            buffHtml += `<div class="farm-buff-slot active" title="${this.getFarmTooltip("buff_" + cat)}">${cat}: ${label} <span class="farm-buff-timer">${mins}m ${secs}s</span></div>`;
           } else {
             buffHtml += `<div class="farm-buff-slot" title="${this.getFarmTooltip("buff_" + cat)}">${cat}: --</div>`;
           }
@@ -5227,7 +5278,8 @@
       // The CPS component already includes prestige/globals/temporary effects once.
       const baseClick = cursorMultiplier * production.temporaryMultiplier;
       const cpsClick = production.boostedCPS * cpsClickFraction;
-      const clickValue = baseClick + cpsClick + production.dynamicClickBonus;
+      const clickValue = (baseClick + cpsClick + production.dynamicClickBonus) *
+        (this.hasFarmBuff("EVENT") ? 2 : 1);
       return {
         cursorMultiplier,
         clickUpgradeCount,
@@ -5421,6 +5473,7 @@
         cached.count === item.count &&
         cached.baseCost === item.baseCost &&
         cached.costMultiplier === item.costMultiplier &&
+        cached.discount === this.buildingDiscount() &&
         cached.amount === amount
       ) {
         return cached.price;
@@ -5428,6 +5481,7 @@
       const price = this.calculateBulkPrice(item, amount);
       // One current entry per building; balance/affordability are never cached.
       this.bulkPriceCache.set(key, {
+        discount: this.buildingDiscount(),
         item,
         count: item.count,
         baseCost: item.baseCost,
@@ -5447,7 +5501,7 @@
         currentCost *= item.costMultiplier;
       }
 
-      return Math.ceil(totalCost);
+      return Math.ceil(totalCost * this.buildingDiscount());
     }
 
     setPurchaseAmount(amount) {
@@ -5476,17 +5530,19 @@
         const isFirstBaker = itemKey === "baker" && item.count === 0;
         const isFirstFarm = itemKey === "farm" && item.count === 0;
 
-        // Track spending for quest rewards
-        let currentCost = item.baseCost;
+        // Attribute the rounded transaction total exactly once across all tiers.
+        const discount = this.buildingDiscount();
+        let remainingCost = bulkCost;
 
         // Tek bir for döngüsü kullan
         for (let i = 0; i < this.purchaseAmount; i++) {
           // Track this purchase before incrementing count
-          this.trackBuildingPurchase(itemKey, currentCost);
+          const paid = i === this.purchaseAmount - 1 ? remainingCost : item.baseCost * discount;
+          this.trackBuildingPurchase(itemKey, paid);
+          remainingCost -= paid;
 
           item.count++;
           item.baseCost *= item.costMultiplier;
-          currentCost = item.baseCost;
 
           if (itemKey === "mine") {
             this.addWorker();
@@ -6585,7 +6641,7 @@
       )
         return false;
       if (buying) this.donutCount = nextBalance;
-      else if (!this.creditDonuts(value, false)) return false;
+      else if (!this.creditDonuts(value)) return false;
       for (const change of changes) this.ores[change.type].count = change.count;
       this.orePurchaseLimit--;
       return { units, value };
@@ -6766,6 +6822,7 @@
     }
 
     openPanel(type) {
+      clearTimeout(this.panelCloseTimer);
       // Önce tüm panelleri gizle
       document.querySelectorAll(".footer-panel").forEach((panel) => {
         panel.style.display = "none";
@@ -6813,7 +6870,8 @@
       this.footerContainer.classList.remove("visible");
       this.footerContainer.classList.add("hidden");
 
-      setTimeout(() => {
+      clearTimeout(this.panelCloseTimer);
+      this.panelCloseTimer = setTimeout(() => {
         this.footerContainer.style.display = "none";
       }, 500);
     }
@@ -6882,12 +6940,16 @@
       const infoPanel = document.getElementById("info-panel");
       infoPanel.style.display = "none";
     }
-    showItemInfo(itemKey) {
-      if (!this.canPresent() || window.innerWidth <= 764) return;
+    showItemInfo(itemKey, pinned = false) {
+      if (!this.canPresent() || (!pinned && (window.innerWidth <= 768 || this.pinnedDetails))) return;
       this._hideItemInfo?.();
 
       const item = this.items[itemKey];
+      this.pinnedDetails = pinned;
       const itemInfoPanel = document.getElementById("item-info-panel");
+      const close = document.getElementById("close-details");
+      close.hidden = !pinned;
+      itemInfoPanel.classList.toggle("pinned", pinned);
 
       // DOM elementlerini bir kere seç
       const elements = {
@@ -7094,13 +7156,19 @@
       // Temizleme işlemi
       const hidePanel = () => {
         cancelAnimationFrame(frameRequest);
+        this.pinnedDetails = false;
         itemInfoPanel.style.display = "none";
         storeItem.removeEventListener("mouseleave", hidePanel);
         if (this._hideItemInfo === hidePanel) this._hideItemInfo = null;
       };
 
       this._hideItemInfo = hidePanel;
-      storeItem.addEventListener("mouseleave", hidePanel);
+      if (pinned) {
+        close.onclick = hidePanel;
+        close.focus();
+      } else {
+        storeItem.addEventListener("mouseleave", hidePanel);
+      }
     }
     calculatePrestigeThreshold(prestigeCount = 0) {
       const safePrestigeCount = Math.max(0, Number(prestigeCount) || 0);
@@ -7620,7 +7688,7 @@
         notification.className = "quest-notification";
         notification.innerHTML = `
       <div class="notification-content">
-        <span>${message}</span>
+        <span>${escapeHTML(message)}</span>
       </div>
     `;
 
@@ -7795,7 +7863,7 @@
       const statsMenu = document.getElementById("stats-menu");
       const closeStatsButton = document.getElementById("close-stats-menu");
 
-      if (!this.isMobile && statsButton) {
+      if (statsButton) {
         statsButton.addEventListener("click", () => {
           if (!statsMenu.classList.contains("hidden")) {
             statsMenu.classList.add("hidden");
@@ -7817,7 +7885,7 @@
       const informationMenu = document.getElementById("information-menu");
       const closeButton = document.getElementById("close-menu");
 
-      if (!this.isMobile && infoButton) {
+      if (infoButton) {
         infoButton.addEventListener("click", () => {
           if (!informationMenu.classList.contains("hidden")) {
             informationMenu.classList.add("hidden");
@@ -7842,7 +7910,7 @@
       const saveButton = document.getElementById("save-button");
       const volumeSlider = document.getElementById("volume-slider");
 
-      if (!this.isMobile && settingsButton) {
+      if (settingsButton) {
         settingsButton.addEventListener("click", () => {
           if (!settingsMenu.classList.contains("hidden")) {
             settingsMenu.classList.add("hidden");
@@ -7883,7 +7951,7 @@
       const guidesButton = document.getElementById("guides-button");
       const guidesMenu = document.getElementById("guides-menu");
 
-      if (!this.isMobile && guidesButton && guidesMenu) {
+      if (guidesButton && guidesMenu) {
         guidesButton.addEventListener("click", (event) => {
           event.stopPropagation();
           if (!guidesMenu.classList.contains("hidden")) {
@@ -7981,12 +8049,17 @@
         }
 
         // Kullanıcı isim değiştirdiğinde yeni ismi kaydet
-        this.writeStorage("bakeryName", this.currentBakeryName);
+        if (this.canWriteSave()) this.writeStorage("bakeryName", this.currentBakeryName);
         this.requestSave();
         this.closeChangeNameModal();
       }
     }
     warnAboutStorage(key, message) {
+      if (key === "protected" || key === "storage") {
+        const warning = document.getElementById("save-warning");
+        warning.textContent = message;
+        warning.hidden = false;
+      }
       if (this._storageWarnings.has(key)) return;
       this._storageWarnings.add(key);
       this.showNotification(message, 6000, { storageWarning: true });
@@ -8139,8 +8212,36 @@
       this.startGameLoop();
     }
 
+    canWriteSave() {
+      const current = this.readStorage("gameState");
+      if (!current.ok) return false;
+      if (this._saveOwner && current.value === this._loadedPrimarySave) return true;
+      this.warnAboutStorage("protected", "Another tab owns this save. Close it and reload here to continue saving.");
+      return false;
+    }
+
     setupSaveLifecycle() {
+      // Only one tab owns the save, even before its first persistent write.
+      // Keep the snapshot check as a fallback for older browsers and older clients.
+      this._saveOwner = !navigator.locks;
+      const acquire = () => {
+        if (!navigator.locks) return;
+        navigator.locks.request("donut-clicker-save", { ifAvailable: true }, lock => {
+          if (!lock) {
+            this.warnAboutStorage("protected", "Game open in another tab. This tab will not save. Close the other tab and reload here.");
+            return;
+          }
+          this._saveOwner = true;
+          return new Promise(resolve => { this._releaseSaveLock = resolve; });
+        }).catch(() => { this._saveOwner = true; });
+      };
+      acquire();
+      window.addEventListener("pageshow", event => {
+        if (event.persisted) acquire();
+      });
       const checkpoint = () => {
+        if (!navigator.locks && !this._loadedPrimarySave && !this.totalClicks &&
+            !this.totalDonutsEarned && !this.donutCoin.count && !this._saveTimer) return;
         // visibilitychange and pagehide commonly arrive together.
         if (this._saveTimer === null && Date.now() - this._lastSaveTime < 1000)
           return;
@@ -8167,6 +8268,11 @@
       window.addEventListener("pagehide", () => {
         transition(true);
         checkpoint();
+        if (this._releaseSaveLock) {
+          this._saveOwner = false;
+          this._releaseSaveLock();
+          this._releaseSaveLock = null;
+        }
       });
       window.addEventListener("pageshow", show);
     }
@@ -8175,7 +8281,7 @@
       clearTimeout(this._saveTimer);
       this._saveTimer = null;
       this._saveDeadline = 0;
-      if (!this._saveReady) return false;
+      if (!this._saveReady || !this._saveOwner) return false;
       this._savingTimeSettlement = true;
       try {
         this.settleBeforeMutation();
@@ -8192,7 +8298,7 @@
 
       const primary = this.readStorage("gameState");
       if (!primary.ok) return false;
-      // Optimistic guard: never replace a snapshot changed by another tab.
+      // Check for writes by older clients that do not use the browser lock.
       // It also notices legacy writers and resets, without requiring metadata.
       if (primary.value !== this._loadedPrimarySave) {
         this.saveWritesBlocked = true;
@@ -8216,7 +8322,7 @@
 
         const upgradeData = {};
         for (let key in this.upgrades) {
-          upgradeData[key] = this.upgrades[key].map((u) => u.purchased);
+          upgradeData[key] = this.upgrades[key].map(({ name, purchased }) => ({ name, purchased }));
         }
 
         // New quest system save data
@@ -8321,8 +8427,10 @@
             return false; // Keep the primary if its backup cannot be secured.
           }
         }
-        if (!this.writeStorage("gameState", secureData)) return false;
+        if (!this.canWriteSave() || !this.writeStorage("gameState", secureData)) return false;
         this._loadedPrimarySave = secureData;
+        document.getElementById("save-warning").hidden = true;
+        this._storageWarnings.delete("storage");
         this._lastSaveTime = Date.now();
         if (!silent) this.showGameSaved();
         return true;
@@ -8395,6 +8503,10 @@
           for (let key in gameState.upgrades) {
             if (this.upgrades[key]) {
               gameState.upgrades[key].forEach((savedUpgrade, index) => {
+                if (savedUpgrade?.name) {
+                  const named = this.upgrades[key].findIndex(u => u.name === savedUpgrade.name);
+                  if (named >= 0) index = named;
+                }
                 if (this.upgrades[key][index]) {
                   const isPurchased =
                     typeof savedUpgrade === "boolean"
@@ -8762,8 +8874,7 @@
       const checkpoint = gameState[key];
       if (checkpoint === undefined) return Date.now();
       if (!gameState.saveVersion) return checkpoint || Date.now();
-      // Preserve the saved cycle position. Closed sessions still do not produce
-      // ore/ingredients; their existing offline rules are unchanged.
+      // Restore the unfinished cycle before settling offline production.
       const elapsed = Math.max(
         0,
         Math.min(interval, gameState.lastActiveTime - checkpoint),
@@ -9193,6 +9304,8 @@
           donutCoin: (c) =>
             object(c) &&
             integer(c.count) &&
+            (c.chocolate === undefined || boolean(c.chocolate)) &&
+            (c.equipped === undefined || boolean(c.equipped)) &&
             count(c.lastClaimTime) &&
             positive(c.claimInterval),
           farmState,
@@ -9565,7 +9678,7 @@
 
     async resetGame() {
       const confirmation = await this.showResetConfirmModal();
-      if (!confirmation) return;
+      if (!confirmation || !this.canWriteSave()) return;
 
       clearTimeout(this._saveTimer);
       this._saveTimer = null;
@@ -11234,7 +11347,7 @@
       if (
         !Number.isFinite(reward) ||
         reward < 0 ||
-        !this.creditDonuts(reward, false)
+        !this.creditDonuts(reward)
       )
         return false;
       quest.claimed = true;
@@ -11277,7 +11390,7 @@
       if (!this.isValidQuestReward(reward)) return false;
       if (reward.type === "multiplier")
         return this.applyMultiplierReward(reward.amount, reward.duration);
-      if (!this.creditDonuts(reward.amount, false)) return false;
+      if (!this.creditDonuts(reward.amount)) return false;
       this.showNotification(
         `+${this.formatNumber(reward.amount)} donuts earned!`,
       );
@@ -11531,7 +11644,8 @@
     }
 
     closeQuestMenu() {
-      this.questsMenu.classList.add("hidden");
+      if (this.isMobile) this.selectMobilePage("donut");
+      else this.questsMenu.classList.add("hidden");
     }
 
     updateQuestDisplay() {
@@ -12140,7 +12254,31 @@
       }
     }
 
+    selectMobilePage(target) {
+      this._hideItemInfo?.();
+      this.closeAllMobileMenus();
+      document.querySelectorAll(".mobile-menu-btn").forEach(btn => {
+        const selected = btn.dataset.page === target;
+        btn.classList.toggle("active", selected);
+        if (selected) btn.setAttribute("aria-current", "page");
+        else btn.removeAttribute("aria-current");
+      });
+      document.getElementById("section-right").classList.toggle("mobile-active", target === "market");
+      this.questsMenu.classList.toggle("mobile-active", target === "quests");
+      if (target === "quests") this.openQuestMenu();
+      else this.questsMenu.classList.add("hidden");
+    }
+
     setupMobileMenus() {
+      document.querySelectorAll(".mobile-menu-btn").forEach(btn => {
+        btn.addEventListener("click", event => {
+          event.preventDefault();
+          this.selectMobilePage(btn.dataset.page);
+        });
+      });
+      for (const id of ["close-settings-menu", "close-stats-menu", "close-menu"]) {
+        document.getElementById(id)?.addEventListener("click", () => this.closeAllMobileMenus());
+      }
       // Header menü butonları için event listener'lar
       document.querySelectorAll(".header-menu-btn").forEach((btn) => {
         btn.addEventListener("click", (e) => {
@@ -12574,6 +12712,59 @@
       }, 1000);
     }
 
+    setupKeyboard() {
+      const controls = document.querySelectorAll(
+        "#donut, #donut-coin, #bakery-name, .page-item, .store-item, .quest-close-btn",
+      );
+      for (const control of controls) {
+        control.tabIndex = 0;
+        control.setAttribute("role", "button");
+      }
+      document.addEventListener("keydown", event => {
+        if (event.key === "Escape") this._hideItemInfo?.();
+        if (!["Enter", " "].includes(event.key) || !event.target.matches('[role="button"]')) return;
+        event.preventDefault();
+        if (!event.repeat && !event.target.closest(".is-mystery")) event.target.click();
+      });
+    }
+
+    setupPreferences() {
+      const ads = document.getElementById("allow-ads");
+      ads.checked = document.documentElement.classList.contains("allow-ads");
+      ads.onchange = () => {
+        try {
+          localStorage.setItem("allowAds", String(ads.checked));
+          if (this.saveGame({silent: true}) || !ads.checked) location.reload();
+        } catch {
+          ads.checked = !ads.checked;
+          this.showNotification("Browser storage unavailable.");
+        }
+      };
+      const shop = document.getElementById("coin-shop");
+      const render = () => {
+        const {chocolate, equipped} = this.donutCoin;
+        this.donut.src = equipped ? "img/chocoDonut.webp" : "img/donut5.webp";
+        shop.textContent = chocolate ? (equipped ? "Use classic donut" : "Use chocolate donut")
+          : "Unlock chocolate donut · 1 DonutCoin";
+      };
+      render();
+      shop.onclick = () => {
+        if (this.saveWritesBlocked || !this.canWriteSave()) return;
+        if (!this.donutCoin.chocolate) {
+          if (this.donutCoin.count < 1) {
+            this.showNotification("Collect a daily DonutCoin first.");
+            return;
+          }
+          this.donutCoin.count--;
+          this.donutCoin.chocolate = true;
+        }
+        this.donutCoin.equipped = !this.donutCoin.equipped;
+        render();
+        this.updateDonutCoinDisplay();
+        this.saveGame();
+      };
+    }
+
     setupDonutCoin() {
       const donutCoinElement = document.getElementById("donut-coin");
       const donutCoinCount = document.getElementById("donut-coin-count");
@@ -12584,7 +12775,7 @@
       infoPanel.innerHTML = `
       <p>Remaining Time: <span class="time-remaining">24:00:00</span></p>
       <p>Total DonutCoin: <span class="total-coins">0</span></p>
-      <p class="message">You can buy unique items with this coin!</p>
+      <p class="message">Spend coins in Settings.</p>
     `;
       donutCoinElement.appendChild(infoPanel);
 
@@ -12631,6 +12822,7 @@
     }
 
     claimDonutCoin() {
+      if (this.saveWritesBlocked || !this.canWriteSave()) return;
       const now = Date.now();
       const donutCoinElement = document.getElementById("donut-coin");
       if (now - this.donutCoin.lastClaimTime >= this.donutCoin.claimInterval) {
@@ -12638,7 +12830,7 @@
         this.donutCoin.lastClaimTime = now;
         donutCoinElement.classList.remove("ready");
         this.updateDonutCoinDisplay();
-        this.showNotification("DonutCoin kazandın!");
+        this.showNotification("You earned a DonutCoin!");
         this.saveGame();
       }
     }
@@ -12655,41 +12847,6 @@
         game.resetGame();
       });
     }
-  });
-
-  document.querySelectorAll(".mobile-menu-btn").forEach((btn) => {
-    btn.addEventListener("click", (e) => {
-      e.preventDefault();
-
-      // Aktif buton sınıfını güncelle
-      document
-        .querySelectorAll(".mobile-menu-btn")
-        .forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-
-      const target = btn.querySelector("span").textContent.toLowerCase();
-      const questsMenu = document.querySelector("#quests-menu");
-      const marketSection = document.querySelector("#section-right");
-      const donutContainer = document.querySelector(".donut-container");
-
-      switch (target) {
-        case "market":
-          marketSection.classList.add("mobile-active");
-          questsMenu.classList.remove("mobile-active");
-          donutContainer.style.opacity = "0.3";
-          break;
-        case "quests":
-          questsMenu.classList.add("mobile-active");
-          marketSection.classList.remove("mobile-active");
-          donutContainer.style.opacity = "0.3";
-          break;
-        case "donut":
-          marketSection.classList.remove("mobile-active");
-          questsMenu.classList.remove("mobile-active");
-          donutContainer.style.opacity = "1";
-          break;
-      }
-    });
   });
 
   document.querySelectorAll("img").forEach((img) => {

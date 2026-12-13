@@ -36,6 +36,27 @@ Some of the main technical work in the project includes:
 - Long-session performance optimizations
 - Responsive UI behavior across desktop and mobile
 
+## Version 1.5.5
+
+The store now uses five matching upgrade icons for each of Neural Network Bakery,
+Portal and Capital Crest. Upgrade prices and unlock requirements stay unchanged.
+A daily DonutCoin unlocks a permanent chocolate skin in Settings.
+
+The game saves every 30 seconds during active play and when the page is hidden.
+On browsers with Web Locks, only one tab can write a save. If another tab owns
+the save, close it and reload the tab you want to use. The previous valid snapshot
+is kept for recovery. Reset clears both snapshots.
+Google ads and measurement are opt-in through Settings.
+
+## Optional private API
+
+Browser play does not require the API. Serve it over HTTPS with unique random
+bearer tokens. Configure `GAME_USER_TOKENS` as a JSON object mapping user IDs to
+tokens and `GAME_ADMIN_TOKEN` as a separate analytics secret. Without credentials,
+protected endpoints deny access. For cross-origin clients, configure an explicit
+comma-separated list in `GAME_ORIGINS`. Keep credentials out of the static site
+and version control. New syncs retain platform type without storing or forwarding IPs.
+
 ## Tech Stack
 
 - JavaScript

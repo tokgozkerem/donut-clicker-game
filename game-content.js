@@ -620,7 +620,7 @@
           multiplier: 2,
           purchased: false,
           requirement: 1,
-          img: "neural-network-bakery1.webp",
+          img: "neuralNetworkBakeryUpgrade-1.webp",
           description: "The dough learns a new trick: making twice as many donuts.",
         },
         {
@@ -629,7 +629,7 @@
           multiplier: 2,
           purchased: false,
           requirement: 15,
-          img: "neural-network-bakery2.webp",
+          img: "neuralNetworkBakeryUpgrade-2.webp",
           description: "Practice makes perfect glaze. Double the output, skip the homework.",
         },
         {
@@ -638,7 +638,7 @@
           multiplier: 2,
           purchased: false,
           requirement: 30,
-          img: "neural-network-bakery3.webp",
+          img: "neuralNetworkBakeryUpgrade-3.webp",
           description: "Every great batch remembered, every new batch twice as big.",
         },
         {
@@ -647,7 +647,7 @@
           multiplier: 2,
           purchased: false,
           requirement: 50,
-          img: "neural-network-bakery4.webp",
+          img: "neuralNetworkBakeryUpgrade-4.webp",
           description: "Even while dreaming of donuts, the bakery doubles its production.",
         },
         {
@@ -656,7 +656,7 @@
           multiplier: 2,
           purchased: false,
           requirement: 100,
-          img: "neural-network-bakery5.webp",
+          img: "neuralNetworkBakeryUpgrade-5.webp",
           description: "The recipe for perfection turns out to be twice the donuts.",
         },
       ],
@@ -667,7 +667,7 @@
           multiplier: 2,
           purchased: false,
           requirement: 1,
-          img: "portal1.webp",
+          img: "portalUpgrade-1.webp",
           description: "Open a wider gateway for twice the fresh donuts.",
         },
         {
@@ -676,7 +676,7 @@
           multiplier: 2,
           purchased: false,
           requirement: 15,
-          img: "portal2.webp",
+          img: "portalUpgrade-2.webp",
           description: "A shortcut through space brings twice the dough.",
         },
         {
@@ -685,7 +685,7 @@
           multiplier: 2,
           purchased: false,
           requirement: 30,
-          img: "portal3.webp",
+          img: "portalUpgrade-3.webp",
           description: "A whole dimension of glaze doubles Portal production.",
         },
         {
@@ -694,7 +694,7 @@
           multiplier: 2,
           purchased: false,
           requirement: 50,
-          img: "portal4.webp",
+          img: "portalUpgrade-4.webp",
           description: "Across every doorway, twice the donuts arrive.",
         },
         {
@@ -703,7 +703,7 @@
           multiplier: 2,
           purchased: false,
           requirement: 100,
-          img: "portal5.webp",
+          img: "portalUpgrade-5.webp",
           description: "Every universe agrees: more donuts. Double Portal production.",
         },
       ],
@@ -714,7 +714,7 @@
           multiplier: 2,
           purchased: false,
           requirement: 1,
-          img: "capital-crest1.webp",
+          img: "capitalCrestUpgrade-1.webp",
           description: "A royal oven worthy of twice the donuts.",
         },
         {
@@ -723,7 +723,7 @@
           multiplier: 2,
           purchased: false,
           requirement: 15,
-          img: "capital-crest2.webp",
+          img: "capitalCrestUpgrade-2.webp",
           description: "Invest the royal reserves in twice the baking power.",
         },
         {
@@ -732,7 +732,7 @@
           multiplier: 2,
           purchased: false,
           requirement: 30,
-          img: "capital-crest3.webp",
+          img: "capitalCrestUpgrade-3.webp",
           description: "The royal kitchens double their donut production.",
         },
         {
@@ -741,7 +741,7 @@
           multiplier: 2,
           purchased: false,
           requirement: 50,
-          img: "capital-crest4.webp",
+          img: "capitalCrestUpgrade-4.webp",
           description: "Prepare a feast with twice the Capital Crest output.",
         },
         {
@@ -750,7 +750,7 @@
           multiplier: 2,
           purchased: false,
           requirement: 100,
-          img: "capital-crest5.webp",
+          img: "capitalCrestUpgrade-5.webp",
           description: "A crowning achievement: double Capital Crest production once more.",
         },
       ],

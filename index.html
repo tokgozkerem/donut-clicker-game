@@ -1,13 +1,6 @@
 <!doctype html>
 <html lang="en">
   <head>
-    <!-- Ads -->
-    <script
-      async
-      src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2794552984734673"
-      crossorigin="anonymous"
-    ></script>
-
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
@@ -92,7 +85,7 @@
     />
 
     <!-- CSS -->
-    <link rel="stylesheet" href="styles.css?v=1.5.3" />
+    <link rel="stylesheet" href="styles.css?v=1.5.5" />
     <link rel="stylesheet" href="store-visibility.css?v=1.4.4" />
 
     <!-- Icons / Preload -->
@@ -100,18 +93,27 @@
     <link rel="preload" as="image" href="img/donutSign1.webp" type="image/webp" />
     <link rel="preload" as="image" href="img/donut5.webp" type="image/webp" />
 
-    <!-- Google tag -->
-    <script
-      async
-      src="https://www.googletagmanager.com/gtag/js?id=AW-16768983418"
-    ></script>
     <script>
-      window.dataLayer = window.dataLayer || [];
-      function gtag() {
-        dataLayer.push(arguments);
-      }
-      gtag("js", new Date());
-      gtag("config", "AW-16768983418");
+      // Third-party scripts are loaded only after explicit opt-in in Settings.
+      try {
+        if (localStorage.getItem("allowAds") === "true") {
+          document.documentElement.classList.add("allow-ads");
+          window.dataLayer = window.dataLayer || [];
+          function gtag() { window.dataLayer.push(arguments); }
+          gtag("js", new Date());
+          gtag("config", "AW-16768983418");
+          for (const src of [
+            "https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-2794552984734673",
+            "https://www.googletagmanager.com/gtag/js?id=AW-16768983418",
+          ]) {
+            const script = document.createElement("script");
+            script.src = src;
+            script.async = true;
+            script.crossOrigin = "anonymous";
+            document.head.append(script);
+          }
+        }
+      } catch { /* No storage means no consent. */ }
     </script>
   </head>
   <body>
@@ -121,7 +123,9 @@
         <p id="info-cost"></p>
         <p id="info-feature"></p>
       </div>
+      <div id="save-warning" role="alert" hidden></div>
       <div id="item-info-panel" class="info-panel">
+        <button id="close-details" hidden>Close</button>
         <div id="item-info-header">
           <img
             id="item-info-image"
@@ -278,6 +282,12 @@
             <button id="reset-button" type="button">Reset Game</button>
             <span class="save-text">Hard reset progress</span>
           </div>
+          <div class="game-preferences">
+            <button id="coin-shop"></button>
+            <label><input id="allow-ads" type="checkbox" />
+              Allow Google ads and measurement (cookies and device data). Changing this reloads the game.
+            </label>
+          </div>
           <div class="settings-section auto-buyer-section">
             <h3>Auto-Buyer</h3>
             <div class="auto-buyer-toggle">
@@ -377,6 +387,15 @@
           <!-- Updates Section -->
           <section id="updates-section">
             <h3>Updates</h3>
+            <div class="update big-update">
+              <h4 class="big-update-title">Version 1.5.5</h4>
+              <ul class="big-update-text">
+                <li>Automatic saves every 30 seconds, backup recovery and protection against stale tabs.</li>
+                <li>Quest multipliers, farm bonuses and offline production now share the same calculations.</li>
+                <li>Tap the info button in the mobile store for building details.</li>
+                <li>Spend one DonutCoin in Settings to unlock the chocolate donut.</li>
+              </ul>
+            </div>
             <div class="update big-update">
               <div class="update-header">
                 <h4 class="big-update-title">Big Update: Version 1.5.4</h4>
@@ -939,8 +958,8 @@
                     </li>
                   </ul>
                   <p>
-                    Production buffs boost animal output. Other buff categories
-                    and Passport rewards are not available yet. Max 2 active contracts.
+                    Buffs can boost output, reduce building costs, improve offline earnings,
+                    enable auto-collection or double clicks. Max 2 active contracts.
                   </p>
                 </div>
                 <div class="farm-guide-section">
@@ -1642,15 +1661,15 @@
     <div id="game-saved">Game Saved!</div>
 
     <div class="mobile-menu">
-      <a href="#" class="mobile-menu-btn active">
+      <a href="#" class="mobile-menu-btn" data-page="quests">
         <i class="fas fa-tasks"></i>
         <span>Quests</span>
       </a>
-      <a href="#" class="mobile-menu-btn">
+      <a href="#" class="mobile-menu-btn active" data-page="donut" aria-current="page">
         <i class="fas fa-cookie-bite"></i>
         <span>Donut</span>
       </a>
-      <a href="#" class="mobile-menu-btn">
+      <a href="#" class="mobile-menu-btn" data-page="market">
         <i class="fas fa-store"></i>
         <span>Market</span>
       </a>
@@ -1700,7 +1719,7 @@
       </div>
     </div>
 
-    <script defer src="game-content.js?v=1.5.23"></script>
-    <script defer src="script.js?v=1.5.25"></script>
+    <script defer src="game-content.js?v=1.5.5"></script>
+    <script defer src="script.js?v=1.5.5"></script>
   </body>
 </html>

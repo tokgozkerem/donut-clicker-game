@@ -1,7 +1,7 @@
-from sqlalchemy import create_engine, Column, String, Text, DateTime, JSON
-from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy import create_engine, Column, String, DateTime, JSON
+from sqlalchemy.orm import declarative_base
 from sqlalchemy.orm import sessionmaker
-from datetime import datetime
+from datetime import datetime, timezone
 import os
 
 # Render'a attığımızda burası gerçek Postgres adresi olacak.
@@ -16,6 +16,11 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 Base = declarative_base()
 
+def utc_now():
+    # Keep the existing naive UTC column format.
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
 class UserSave(Base):
     __tablename__ = "user_saves"
 
@@ -28,8 +33,8 @@ class UserSave(Base):
     game_version = Column(String, nullable=True)  
     country = Column(String, nullable=True)        
     
-    created_at = Column(DateTime, default=datetime.utcnow)
-    last_updated = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_at = Column(DateTime, default=utc_now)
+    last_updated = Column(DateTime, default=utc_now, onupdate=utc_now)
 
 def get_db():
     db = SessionLocal()

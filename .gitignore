@@ -11,3 +11,10 @@ code_review_findings.md
 /.claude/
 /*.zip
 /.DS_Store
+
+backend/*.db*
+__pycache__/
+*.pyc
+.env
+.wrangler/
+.wrangler-state-new/
