@@ -1,4 +1,26 @@
 (function () {
+  const numberSuffixes = [
+    [1e48, "quindecillion"],
+    [1e45, "quattuordecillion"],
+    [1e42, "tredecillion"],
+    [1e39, "duodecillion"],
+    [1e36, "undecillion"],
+    [1e33, "decillion"],
+    [1e30, "nonillion"],
+    [1e27, "octillion"],
+    [1e24, "septillion"],
+    [1e21, "sextillion"],
+    [1e18, "quintillion"],
+    [1e15, "quadrillion"],
+    [1e12, "trillion"],
+    [1e9, "billion"],
+    [1e6, "million"],
+  ];
+
+  function setTextIfChanged(element, text) {
+    if (element.textContent !== text) element.textContent = text;
+  }
+
   const donutDebug = (() => {
     // Console-only development convenience. Discoverable in source; not authentication.
     let game = null;
@@ -1125,6 +1147,7 @@
         totalPerSecond: -1,
         purchaseAmount: -1,
         affordability: {},
+        buildingPrices: {},
         buildingCounts: {},
         multiplierCount: -1,
       };
@@ -1454,7 +1477,7 @@
           itemData.count > 0 ||
           this.totalDonutsEarned >= itemData.baseCost * this.buildingDiscount() * 0.75;
 
-        storeItem.inert = !isUnlocked;
+        storeItem.toggleAttribute("inert", !isUnlocked);
         if (isUnlocked) {
           // Durum: Açık (Revealed)
           if (
@@ -1462,16 +1485,6 @@
             storeItem.classList.contains("is-mystery")
           ) {
             storeItem.classList.remove("is-hidden", "is-mystery");
-          }
-
-          // Panel efekti ekle (Mine, Baker, Farm)
-          if (itemData.count > 0) {
-            const img = storeItem.querySelector(".item-img img");
-            if (img) {
-              if (key === "mine") img.classList.add("active-mine-effect");
-              if (key === "baker") img.classList.add("active-baker-effect");
-              if (key === "farm") img.classList.add("active-farm-effect");
-            }
           }
         } else {
           // Durum: Kapalı, peki Gizemli mi Gizli mi?
@@ -1554,7 +1567,7 @@
 
         if (shouldUpdateCounter) {
           const formattedDonuts = this.formatNumber(currentDonutCount, "count");
-          counter.textContent = `${formattedDonuts} donuts`;
+          setTextIfChanged(counter, `${formattedDonuts} donuts`);
           this.lastUpdateValues.donutCount = currentDonutCount;
           this.lastCounterUiUpdateTime = now;
         }
@@ -1585,6 +1598,7 @@
           const effectiveMultiplier =
             this.getProductionModifiers().temporaryMultiplier;
 
+          let markup = null;
           if (effectiveMultiplier > 1 && hasActiveMultiplier) {
             // Determine which multiplier to show (prefer quest multiplier)
             let displayEndTime, displayAmount, displayDuration;
@@ -1612,7 +1626,7 @@
                 ? `<span class="boost-queued">+1 queued</span>`
                 : "";
 
-              perSecondDisplay.innerHTML = `
+              markup = `
             <div class="boosted-per-second">
                 <div class="per-second-text">per second: ${formattedPerSecond}</div>
                 <div class="boost-container">
@@ -1627,16 +1641,15 @@
                 </div>
             </div>
           `;
-              perSecondDisplay.classList.add("boosted");
-            } else {
-              // Multiplier expired
-              perSecondDisplay.textContent = `per second: ${formattedPerSecond}`;
-              perSecondDisplay.classList.remove("boosted");
             }
-          } else {
-            perSecondDisplay.textContent = `per second: ${formattedPerSecond}`;
-            perSecondDisplay.classList.remove("boosted");
           }
+          if (!markup) {
+            setTextIfChanged(perSecondDisplay, `per second: ${formattedPerSecond}`);
+          } else if (this.lastUpdateValues.boostMarkup !== markup) {
+            perSecondDisplay.innerHTML = markup;
+          }
+          perSecondDisplay.classList.toggle("boosted", !!markup);
+          this.lastUpdateValues.boostMarkup = markup;
 
           this.lastUpdateValues.totalPerSecond = currentPerSecond;
           this.lastUpdateValues.multiplierCount = multiplierCount;
@@ -1649,18 +1662,18 @@
           const bulkCost = this.getBulkPricePreview(key, this.purchaseAmount);
           const isAffordable = this.donutCount >= bulkCost;
 
-          // Affordability veya purchase amount değiştiyse güncelle
+          // Prices also change on purchases and when Farm discounts start or expire.
           if (
             this.lastUpdateValues.affordability[key] !== isAffordable ||
             this.lastUpdateValues.purchaseAmount !== this.purchaseAmount ||
-            isSlowFrame
+            this.lastUpdateValues.buildingPrices[key] !== bulkCost
           ) {
             const costElem = this.domCache.get(`${key}Cost`);
             const storeItem = this.domCache.get(`${key}StoreItem`);
             const imgContainer = this.domCache.get(`${key}ItemImgContainer`);
 
             if (costElem) {
-              costElem.textContent = this.formatNumber(bulkCost, "cost");
+              setTextIfChanged(costElem, this.formatNumber(bulkCost, "cost"));
               costElem.style.color = isAffordable ? "#6f6" : "red";
 
               if (storeItem) {
@@ -1668,7 +1681,7 @@
               }
 
               // Alım miktarı göstergesi
-              if (imgContainer) {
+              if (imgContainer && this.lastUpdateValues.purchaseAmount !== this.purchaseAmount) {
                 let amountDisplay =
                   imgContainer.querySelector(".purchase-amount");
                 if (this.purchaseAmount > 1) {
@@ -1683,6 +1696,7 @@
                 }
               }
             }
+            this.lastUpdateValues.buildingPrices[key] = bulkCost;
             this.lastUpdateValues.affordability[key] = isAffordable;
           }
 
@@ -1693,8 +1707,8 @@
               totalElem.textContent = this.formatNumber(item.count, "count");
             }
 
-            // Mine/Baker efektleri
-            if (key === "mine" || key === "baker") {
+            // Building panel effects
+            if (key === "mine" || key === "baker" || key === "farm") {
               const img = this.domCache.get(`${key}Image`);
               if (img) {
                 img.classList.toggle(`active-${key}-effect`, item.count >= 1);
@@ -2916,11 +2930,12 @@
       const window = this.farmState.careWindow;
       const overlay = document.getElementById("farm-care-overlay");
       if (overlay) overlay.classList.toggle("hidden", !window.active);
+      if (!window.active) return;
       const timer = document.getElementById("farm-care-timer");
-      if (timer)
-        timer.textContent =
-          Math.max(0, Math.ceil((window.expiresAt - now) / 1000)) +
-          "s remaining";
+      if (timer) {
+        const seconds = Math.max(0, Math.ceil((window.expiresAt - now) / 1000));
+        setTextIfChanged(timer, `${seconds}s remaining`);
+      }
     }
 
     performCareAction(action) {
@@ -5356,7 +5371,10 @@
       const upgradeList = document.getElementById("upgrade-list");
       if (!upgradeList) return;
 
-      const existingUpgrades = Array.from(upgradeList.children);
+      const existingUpgrades = new Map();
+      for (const node of upgradeList.children) {
+        existingUpgrades.set(`${node.dataset.key}:${node.dataset.index}`, node);
+      }
       let allUpgrades = [];
       if (this.upgrades.donutUpgrades) {
         this.upgrades.donutUpgrades.forEach((upgrade, index) => {
@@ -5396,13 +5414,9 @@
       allUpgrades.sort((a, b) => a.upgrade.cost - b.upgrade.cost);
 
       allUpgrades.forEach(({ key, index, upgrade }, position) => {
-        let existingUpgrade = existingUpgrades.find(
-          (div) =>
-            div.dataset.key === key && div.dataset.index === String(index),
-        );
-
-        if (!existingUpgrade) {
-          const upgradeDiv = document.createElement("div");
+        let upgradeDiv = existingUpgrades.get(`${key}:${index}`);
+        if (!upgradeDiv) {
+          upgradeDiv = document.createElement("div");
           upgradeDiv.classList.add("upgrade");
           upgradeDiv.dataset.key = key;
           upgradeDiv.dataset.index = String(index);
@@ -5418,50 +5432,11 @@
             this.hideInfoPanel();
           });
 
-          const formattedCost = this.formatNumber(upgrade.cost, "cost");
-
-          upgradeDiv.innerHTML = `
-          <img src="img/${upgrade.img}" alt="${upgrade.name}" />
-        `;
-
-          if (this.donutCount >= upgrade.cost) {
-            upgradeDiv.classList.remove("insufficient-funds");
-          } else {
-            upgradeDiv.classList.add("insufficient-funds");
-          }
-
-          if (position === 0) {
-            upgradeList.prepend(upgradeDiv);
-          } else {
-            upgradeList.insertBefore(
-              upgradeDiv,
-              upgradeList.children[position],
-            );
-          }
-        } else {
-          if (this.donutCount >= upgrade.cost) {
-            existingUpgrade.classList.remove("insufficient-funds");
-          } else {
-            existingUpgrade.classList.add("insufficient-funds");
-          }
-
-          const upgradeCostElem =
-            existingUpgrade.querySelector(".upgrade-cost");
-          if (upgradeCostElem) {
-            upgradeCostElem.textContent = this.formatNumber(
-              upgrade.cost,
-              "cost",
-            );
-          }
-
-          const currentPos = existingUpgrades.indexOf(existingUpgrade);
-          if (currentPos !== position) {
-            upgradeList.insertBefore(
-              existingUpgrade,
-              upgradeList.children[position],
-            );
-          }
+          upgradeDiv.innerHTML = `<img src="img/${upgrade.img}" alt="${upgrade.name}" />`;
         }
+        upgradeDiv.classList.toggle("insufficient-funds", this.donutCount < upgrade.cost);
+        const current = upgradeList.children[position];
+        if (current !== upgradeDiv) upgradeList.insertBefore(upgradeDiv, current || null);
       });
     }
     getBulkPricePreview(key, amount = this.purchaseAmount) {
@@ -7228,18 +7203,14 @@
         this.totalDonutsEarned / this.nextPrestigeThreshold,
         1,
       );
-      prestigeBarFill.style.width = `${progress * 100}%`;
+      prestigeBarFill.style.transform = `scaleX(${progress})`;
 
-      if (progress === 1) {
-        prestigeBarFill.classList.add("full");
-      } else {
-        prestigeBarFill.classList.remove("full");
-      }
-
-      prestigePoints.textContent = `Prestige Points: ${this.prestigeCount}`;
-      nextPrestigeText.textContent = `Next Prestige at: ${this.formatNumber(
-        this.nextPrestigeThreshold,
-      )} donuts`;
+      prestigeBarFill.classList.toggle("full", progress === 1);
+      setTextIfChanged(prestigePoints, `Prestige Points: ${this.prestigeCount}`);
+      setTextIfChanged(
+        nextPrestigeText,
+        `Next Prestige at: ${this.formatNumber(this.nextPrestigeThreshold)} donuts`,
+      );
     }
     performPrestige() {
       this.settleBeforeMutation();
@@ -7523,25 +7494,6 @@
       const cacheKey = `${number}-${type}`;
       const cachedResult = this._numberCache.get(cacheKey);
       if (cachedResult) return cachedResult;
-
-      // Sabit değerleri bir kere tanımla
-      const numberSuffixes = new Map([
-        [1e48, "quindecillion"],
-        [1e45, "quattuordecillion"],
-        [1e42, "tredecillion"],
-        [1e39, "duodecillion"],
-        [1e36, "undecillion"],
-        [1e33, "decillion"],
-        [1e30, "nonillion"],
-        [1e27, "octillion"],
-        [1e24, "septillion"],
-        [1e21, "sextillion"],
-        [1e18, "quintillion"],
-        [1e15, "quadrillion"],
-        [1e12, "trillion"],
-        [1e9, "billion"],
-        [1e6, "million"],
-      ]);
 
       let result;
       if (type === "suffix") {
@@ -7968,6 +7920,7 @@
 
         document.addEventListener("click", (event) => {
           if (
+            !guidesMenu.classList.contains("hidden") &&
             !event.target.closest("#guides-button") &&
             !event.target.closest("#guides-menu")
           ) {
@@ -12332,16 +12285,11 @@
         });
       });
 
-      // Donut'a tıklayınca menüleri kapat
-      document
-        .querySelector(".donut-container")
-        .addEventListener("click", () => {
-          this.closeAllMobileMenus();
-        });
-
       // Ekrana dışına tıklayınca menüleri kapat
       document.addEventListener("click", (e) => {
         if (
+          this.isMobile &&
+          document.querySelector(".header-menu-btn.active") &&
           !e.target.closest(".header-menu") &&
           !e.target.closest("#stats-menu") &&
           !e.target.closest("#settings-menu") &&
@@ -12793,8 +12741,9 @@
       const donutCoinElement = document.getElementById("donut-coin");
 
       if (donutCoinCount && timeRemaining && totalCoins) {
-        donutCoinCount.textContent = this.donutCoin.count;
-        totalCoins.textContent = this.donutCoin.count;
+        const count = String(this.donutCoin.count);
+        setTextIfChanged(donutCoinCount, count);
+        setTextIfChanged(totalCoins, count);
 
         const now = Date.now();
         const timeLeft =
@@ -12812,12 +12761,11 @@
             .toString()
             .padStart(2, "0")}`;
           timeRemaining.style.color = "";
-          donutCoinElement.classList.remove("ready");
         } else {
-          timeRemaining.textContent = "Ready!";
+          setTextIfChanged(timeRemaining, "Ready!");
           timeRemaining.style.color = "#00ff00";
-          donutCoinElement.classList.add("ready");
         }
+        donutCoinElement.classList.toggle("ready", timeLeft <= 0);
       }
     }
 
