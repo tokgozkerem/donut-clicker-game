@@ -185,8 +185,9 @@
 
   class Game {
     constructor() {
-      this.currentVersion = "1.5.5";
-      this.saveVersion = 1;
+      this.currentVersion = "1.6.0";
+      this.saveVersion = 2;
+      this.network = new window.DonutNetwork.ProductionNetwork(this);
       this.productionStateVersion = 0;
       this.productionSnapshotContext = null;
       this.bulkPriceCache = new Map();
@@ -1238,6 +1239,7 @@
       this.setupPreferences();
       this.setupKeyboard();
       this.setupSaveLifecycle();
+      this.networkUI = new window.ProductionPanel(this);
 
       // Zamanlayıcıları optimize et
       setInterval(() => {
@@ -1550,6 +1552,7 @@
 
         if (isSlowFrame) {
           this.lastSlowUiUpdateTime = now;
+          this.networkUI?.refresh();
         }
 
         if (isSlowFrame) {
@@ -1864,6 +1867,9 @@
       let baseCPS = 0;
       let localCPS = 0;
       let boostedCPS = 0;
+      let standardCPS = 0;
+      let specialCPS = 0;
+      const { active, power } = this.network.state;
       let flatCPS = 0;
       let nonCursorCount = 0;
       for (const [key, item] of Object.entries(this.items)) {
@@ -1880,7 +1886,13 @@
         const upgradeMultiplier = this.getBuildingUpgradeMultiplier(key);
         // Recipe percentages add locally, then multiply the upgraded building rate.
         const recipeBonus = this.getRecipeProductionBonusForBuilding(key);
-        const localRate = baseRate * upgradeMultiplier * (1 + recipeBonus);
+        const standardRate = baseRate * upgradeMultiplier * (1 + recipeBonus);
+        const special = active?.target === key ? window.DonutNetwork.specials[active.id].bonus : 0;
+        const energy = power === key ? 0.08 : 0;
+        const localRate = standardRate * (1 + special + energy);
+        const standardOutput = count === 0 ? 0 : count * (standardRate * boostedMultiplier);
+        standardCPS += standardOutput;
+        if (special) specialCPS = standardOutput * special;
         const boostedRate = localRate === 0 ? 0 : localRate * boostedMultiplier;
         // Donut Cursor's explicit flat exception is never boosted, even by prestige.
         const flatRate = key === "cursor" ? dynamicClickBonus : 0;
@@ -1891,6 +1903,9 @@
           baseRate,
           upgradeMultiplier,
           recipeBonus,
+          special,
+          energy,
+          standardOutput,
           localRate,
           boostedRate,
           flatRate,
@@ -1912,6 +1927,9 @@
         baseCPS,
         localCPS,
         boostedCPS,
+        standardCPS,
+        standardTotal: standardCPS + flatCPS,
+        specialCPS,
         flatCPS,
         dynamicClickBonus,
         valid,
@@ -2015,6 +2033,7 @@
               : Math.max(activeElapsed, wallElapsed);
         const activeSpeed =
           forcedSeconds !== null || elapsed === 0 ? 1 : activeElapsed / elapsed;
+        const networkSpeed = state.inactive || !this._saveOwner || this.saveWritesBlocked ? 0 : activeSpeed;
         this._timeMonotonic = monotonic;
         const start = state.settledAt;
         const end = start + elapsed;
@@ -2045,6 +2064,7 @@
             const boundary = (at) => {
               if (Number.isFinite(at) && at > cursor) next = Math.min(next, at);
             };
+            this.network.boundaries(cursor, speed, networkSpeed, boundary);
             for (const buff of [
               this.multiplierState.active,
               ...this.activeMultipliers,
@@ -2121,10 +2141,9 @@
                 );
             const seconds = (next - cursor) / 1000;
             const economicSeconds = seconds * speed;
-            if (
-              production.valid &&
-              this.creditDonuts(production.effectiveCPS * economicSeconds)
-            ) {
+            const credited = production.valid &&
+              this.creditDonuts(production.effectiveCPS * economicSeconds);
+            if (credited) {
               for (const [key, building] of Object.entries(
                 production.buildings,
               )) {
@@ -2159,6 +2178,8 @@
                 this.MAX_OFFLINE_TIME,
                 state.inactiveElapsed + next - cursor,
               );
+            this.network.advance(seconds, economicSeconds, seconds * networkSpeed,
+              credited ? production.specialCPS * economicSeconds : 0);
             cursor = next;
             state.settledAt = cursor;
             // Epoch timestamps have coarser precision than small elapsed deltas.
@@ -2202,7 +2223,9 @@
         const cycles = this.getFarmCareCycles(type);
         const rate = normalRate * (cycles > 0 ? fs.careBonus.modifier : 1);
         const threshold =
-          this.canAutoCollect() ? cap * 0.8 : cap;
+          this.canAutoCollect() && !this.network.manages(def.good)
+            ? Math.min(cap, Math.max(cap * 0.8, this.network.reserved(def.good) + 1))
+            : cap;
         if (rate > 0) {
           boundary(
             now +
@@ -2610,6 +2633,8 @@
           break; // only once per good
         }
       }
+      if (["egg", "milk", "honey"].includes(good) && this.network.state.equipment.includes("storage"))
+        cap += 5;
       return cap;
     }
 
@@ -3035,6 +3060,7 @@
         for (let i = 0; i < 2; i++)
           board.push(this.generateContract("longhaul", fc, ml));
       }
+      if (this.network.pinnedContract) this.network.state.pin = null;
       this.farmState.contracts.board = board;
     }
 
@@ -3194,8 +3220,8 @@
       };
     }
 
-    acceptContract(contractId) {
-      this.settleBeforeMutation();
+    acceptContract(contractId, automatic = false) {
+      if (!automatic) this.settleBeforeMutation();
       const fs = this.farmState;
       if (fs.contracts.active.length >= 2) {
         this.showFarmNotification("Max 2 active contracts!");
@@ -3222,9 +3248,11 @@
         fs.storage[good] -= qty;
         contract.progress[good] = qty;
       }
+      if (this.network.state.pin === contract.id) this.network.state.pin = null;
       fs.contracts.active.push(contract);
       this.updateFarmDisplay();
       this.requestSave();
+      return true;
     }
 
     tickActiveContracts(deltaSeconds) {
@@ -3490,6 +3518,17 @@
     }
 
     // --- Selling Goods ---
+    // Automatic sales share prices and statistics, never manual XP or loot.
+    sellFarmSurplus(good, amount) {
+      const fs = this.farmState;
+      if (!Number.isSafeInteger(amount) || amount <= 0 ||
+          !window.DonutNetwork.goods.includes(good) || amount > this.network.available(good) ||
+          !this.creditDonuts(amount * this.getSellPrice(good))) return false;
+      fs.storage[good] -= amount;
+      fs.stats.totalGoodsSold += amount;
+      return true;
+    }
+
     sellGoods(good) {
       this.settleBeforeMutation();
       const fs = this.farmState;
@@ -3497,8 +3536,10 @@
       if (amount <= 0) return;
       const price = this.getSellPrice(good);
       const total = amount * price;
+      const keep = this.network.reserved(good);
+      if (keep && !confirm(`Sell ${amount} ${good} for ${this.formatNumber(total)} donuts? This includes reserved stock (goal: ${keep}).`)) return;
+      if (!this.creditDonuts(total)) return;
       fs.storage[good] -= amount;
-      this.creditDonuts(total);
       fs.stats.totalGoodsSold += amount;
       fs.collectCounts[good] = (fs.collectCounts[good] || 0) + 1;
       const producers = fs.animals.filter(
@@ -4209,15 +4250,10 @@
       for (const [type, def] of Object.entries(this.farmAnimalDefs)) {
         const good = def.good;
         const cap = this.getEffectiveStorageCap(good);
+        if (this.network.manages(good)) continue;
         if (fs.storage[good] >= cap * 0.8 - 1e-8 && fs.storage[good] > 0) {
           // Auto-sell when storage >= 80% (no crate drop for auto)
-          const amount = Math.floor(fs.storage[good]);
-          if (amount <= 0) continue;
-          const price = this.getSellPrice(good);
-          const total = amount * price;
-          fs.storage[good] -= amount;
-          this.creditDonuts(total);
-          fs.stats.totalGoodsSold += amount;
+          this.sellFarmSurplus(good, this.network.available(good));
         }
       }
     }
@@ -4671,7 +4707,7 @@
 
       // Board
       let boardHtml = "";
-      for (const contract of fs.contracts.board) {
+      for (const [index,contract] of fs.contracts.board.entries()) {
         if (!contract) continue;
         boardHtml += `
           <div class="contract-card ${contract.type}" title="${this.getFarmTooltip("contract" + contract.type.charAt(0).toUpperCase() + contract.type.slice(1))}">
@@ -4708,6 +4744,7 @@
             </div>
             <div class="contract-actions">
               <button class="farm-btn farm-btn-buy" onclick="window._game.acceptContract('${contract.id}')">Accept</button>
+              <button class="farm-btn" onclick="window._game.network.pinContract(${index})">${this.network.state.pin === contract.id ? "Unpin" : "Pin stock"}</button>
             </div>
           </div>
         `;
@@ -5292,7 +5329,7 @@
       // Cursor upgrades multiply the manual base, not the CPS-derived component.
       // The CPS component already includes prestige/globals/temporary effects once.
       const baseClick = cursorMultiplier * production.temporaryMultiplier;
-      const cpsClick = production.boostedCPS * cpsClickFraction;
+      const cpsClick = production.standardCPS * cpsClickFraction;
       const clickValue = (baseClick + cpsClick + production.dynamicClickBonus) *
         (this.hasFarmBuff("EVENT") ? 2 : 1);
       return {
@@ -6200,7 +6237,7 @@
         return;
       const production = this.getProductionBreakdown();
       const capacity =
-        production.boostedCPS / production.temporaryMultiplier +
+        production.standardCPS / production.temporaryMultiplier +
         production.flatCPS;
       if (!production.valid || !Number.isFinite(capacity) || capacity <= 0)
         return;
@@ -7062,6 +7099,9 @@
             .join("<br>");
         }
 
+        const linked = production.buildings[itemKey];
+        if (linked.special) bonusMarkup += `<br>Special +${Math.round(linked.special * 100)}%`;
+        if (linked.energy) bonusMarkup += "<br>Power Plant +8%";
         if (featureCache.perUnit !== perUnitText) {
           featureNodes.perUnit.innerHTML = perUnitText;
           featureCache.perUnit = perUnitText;
@@ -7216,6 +7256,7 @@
       this.settleBeforeMutation();
       if (!this.canPrestige()) return;
 
+      this.network.reset();
       this.prestigeCount++;
 
       for (let key in this.items) {
@@ -7279,6 +7320,7 @@
 
       document.getElementById("prestige").addEventListener("click", () => {
         if (this.canPrestige()) {
+          document.getElementById("prestige-loss").textContent = this.networkUI.losses();
           prestigeModal.style.display = "block";
         }
       });
@@ -7421,13 +7463,26 @@
       this.timeState.inactive = true;
       const gap = Math.max(0, now - this.timeState.settledAt);
       this._timeMonotonic = performance.now();
+      const resources = () => [
+        Object.values(this.ores).reduce((sum,v) => sum + v.count,0),
+        Object.values(this.ingredients).reduce((sum,v) => sum + v.count,0),
+        Object.values(this.farmState.storage).reduce((sum,v) => sum + Math.floor(v),0),
+      ];
+      const prior = resources();
       const earnings = this.settleTime(now);
+      if (gap >= 60000) {
+        const labels = ["ore", "ingredients", "farm goods"];
+        resources().forEach((amount,i) => {
+          if (amount > prior[i]) this.network.summary.push(`+${amount - prior[i]} ${labels[i]}`);
+        });
+        if (this.network.state.refund) this.network.summary.push("Festival deposit waiting");
+      }
       this.timeState.inactive = document.visibilityState === "hidden";
       if (!this.timeState.inactive) this.timeState.inactiveElapsed = 0;
       this._timeMonotonic = performance.now();
       // Notification threshold is presentation only; even short gaps are credited.
-      if (gap >= 60000 && earnings > 0)
-        this.showOfflineModal(Math.min(gap, this.MAX_OFFLINE_TIME), earnings);
+      if ((gap >= 60000 && earnings > 0) || this.network.summary.length)
+        this.showOfflineModal(gap, earnings);
     }
 
     calculateOfflineEarnings() {
@@ -7453,8 +7508,10 @@
       if (minutes > 0) timeString += `${minutes}m `;
       if (seconds > 0 || timeString === "") timeString += `${seconds}s`;
 
-      timeText.textContent = `You were away for ${timeString.trim()}`;
+      timeText.textContent = `You were away for ${timeString.trim()}` +
+        (offlineTime > this.MAX_OFFLINE_TIME ? " · 12h production cap" : "");
       earningsText.textContent = `+${this.formatNumber(earnings)} donuts`;
+      document.getElementById("network-return").textContent = this.network.summary.splice(0).join(" · ");
 
       modal.style.display = "flex";
 
@@ -8161,6 +8218,8 @@
         this._pendingStorageWarning = null;
         this.showNotification(warning, 6000, { storageWarning: true });
       }
+      if (this.network.summary.length) this.showNotification(this.network.summary.splice(0).join(" · "));
+      this.networkUI?.refresh();
       this.startPresentationPolling();
       this.startGameLoop();
     }
@@ -8317,6 +8376,7 @@
 
         const gameState = {
           saveVersion: this.saveVersion,
+          network: this.network.state,
           gameVersion: this.currentVersion,
           items: itemData,
           upgrades: upgradeData,
@@ -8370,13 +8430,17 @@
           return true;
         }
 
-        if (this.decodeSave(primary.value)) {
+        const previous = this.decodeSave(primary.value);
+        if (previous) {
           const backup = this.readStorage("gameStateBackup");
           if (!backup.ok) return false;
-          if (
-            backup.value !== primary.value &&
-            !this.writeStorage("gameStateBackup", primary.value)
-          ) {
+          // A v1 client falls back to the backup on an unknown primary.
+          // Preserve the previous snapshot, but seal both slots at v2 together.
+          const fallback = previous.saveVersion === 1
+            ? this.encryptSave({ ...previous, saveVersion: 2, network: window.DonutNetwork.ProductionNetwork.initialState() })
+            : primary.value;
+          if (fallback !== primary.value && !this.decodeSave(fallback)) return false;
+          if (backup.value !== fallback && !this.writeStorage("gameStateBackup", fallback)) {
             return false; // Keep the primary if its backup cannot be secured.
           }
         }
@@ -8400,6 +8464,19 @@
       this._saveReady = false;
       const primary = this.readStorage("gameState");
       this._loadedPrimarySave = primary.ok ? primary.value : undefined;
+      // Never replace a newer save with an older, readable fallback.
+      if (primary.ok && primary.value) {
+        try {
+          const raw = primary.value.trim().startsWith("{")
+            ? JSON.parse(primary.value) : this.decryptSave(primary.value);
+          if (raw?.saveVersion > this.saveVersion) {
+            this.saveWritesBlocked = true;
+            this._saveReady = true;
+            this.warnAboutStorage("protected", "Newer save detected. Update the game to continue.");
+            return false;
+          }
+        } catch { /* Corrupt primary: try normal recovery below. */ }
+      }
       let gameState = primary.ok
         ? this.decodeSave(primary.value, {
             recoverMineState: true,
@@ -8436,6 +8513,7 @@
       this.saveWritesBlocked = false;
       this._questStateLoading = true;
       try {
+        if (gameState.saveVersion === 2) this.network.state = gameState.network;
         // --- Verileri Giydirme (Merging) ---
 
         // Items yükle
@@ -9005,7 +9083,7 @@
         return false;
       if (
         data.saveVersion !== undefined &&
-        ![0, this.saveVersion].includes(data.saveVersion)
+        ![0, 1, this.saveVersion].includes(data.saveVersion)
       )
         return false;
 
@@ -9290,7 +9368,13 @@
         })
       )
         return false;
-      if (data.saveVersion === this.saveVersion) {
+      if (data.saveVersion === 2) {
+        if (!window.DonutNetwork.ProductionNetwork.valid(data.network, data.items, this.items)) return false;
+        const pin = data.network.pin;
+        if (pin?.startsWith("contract_") && !data.farmState?.contracts?.board?.some(c => c?.id === pin))
+          return false;
+      }
+      if (data.saveVersion >= 1) {
         // A new-format snapshot must be complete before it can replace a backup.
         const required = [
           "gameVersion",
@@ -9979,13 +10063,13 @@
         // Planning policy, not a production engine: project the canonical snapshot
         // without short-lived boosts so their expiry cannot strand a new objective.
         const unboostedCPS =
-          production.boostedCPS / production.temporaryMultiplier +
+          production.standardCPS / production.temporaryMultiplier +
           production.flatCPS;
         const cps = Math.min(production.effectiveCPS, unboostedCPS);
         return {
           production,
           cps,
-          currentCPS: production.effectiveCPS,
+          currentCPS: production.standardTotal,
           rate: Math.max(2, cps),
           stage: this.getGameStage(),
         };
@@ -10293,7 +10377,7 @@
             sample.time <= now,
         )
         .sort((a, b) => a.cps - b.cps);
-      if (sorted.length === 0) return this.calculatePerSecond();
+      if (sorted.length === 0) return this.getProductionBreakdown().standardTotal;
       const mid = Math.floor(sorted.length / 2);
       return sorted.length % 2 === 0
         ? sorted[mid - 1].cps / 2 + sorted[mid].cps / 2
@@ -10466,7 +10550,7 @@
 
     // Update CPS history (called in game loop)
     updateCPSHistory() {
-      const currentCPS = this.calculatePerSecond();
+      const currentCPS = this.getProductionBreakdown().standardTotal;
       const now = this.getGameTime();
 
       this.cpsHistory.push({ cps: currentCPS, time: now });

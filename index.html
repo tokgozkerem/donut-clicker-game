@@ -85,7 +85,8 @@
     />
 
     <!-- CSS -->
-    <link rel="stylesheet" href="styles.css?v=1.5.5-2" />
+    <link rel="stylesheet" href="styles.css?v=1.6.0" />
+    <link rel="stylesheet" href="production-panel.css?v=1.6.0" />
     <link rel="stylesheet" href="store-visibility.css?v=1.4.4" />
 
     <!-- Icons / Preload -->
@@ -388,6 +389,13 @@
           <section id="updates-section">
             <h3>Updates</h3>
             <div class="update big-update">
+              <h4 class="big-update-title">Version 1.6.0 · Production</h4>
+              <ul class="big-update-text">
+                <li>Open Production in the Store to bake specials, process goods and forge permanent equipment.</li>
+                <li>Reserve stock for deliveries, route power and start a Festival Order at the Portal.</li>
+              </ul>
+            </div>
+            <div class="update big-update">
               <h4 class="big-update-title">Version 1.5.5</h4>
               <ul class="big-update-text">
                 <li>Automatic saves every 30 seconds, backup recovery and protection against stale tabs.</li>
@@ -682,6 +690,14 @@
         </div>
       </div>
       <!-- Recipe Book Modal -->
+      <dialog id="production-panel" aria-labelledby="production-title">
+        <header><h2 id="production-title">Production</h2>
+          <button type="button" data-action="close" aria-label="Close production">×</button>
+        </header>
+        <nav aria-label="Production systems"></nav>
+        <div class="production-body"></div>
+        <footer role="status"></footer>
+      </dialog>
       <div id="recipe-book-modal" class="book-modal">
         <div class="recipe-book-content">
           <span class="close-btn">&times;</span>
@@ -689,6 +705,7 @@
             <!-- Sol Sayfa - Tarifler -->
             <div class="book-page left-page">
               <h2 class="page-title">Donut Recipes</h2>
+              <button type="button" class="network-link" data-production="specials">Specials</button>
               <div class="recipes-list">
                 <!-- JS tarafından dinamik olarak doldurulacak -->
               </div>
@@ -768,6 +785,7 @@
                   fetchpriority="low"
                 />
                 <span class="mine-section-title">Mine</span>
+                <button type="button" class="network-link" data-production="workshop">Workshop</button>
                 <span class="mine-topbar-timer"
                   ><span id="mine-timer">60</span>s</span
                 >
@@ -1231,7 +1249,9 @@
               (adsbygoogle = window.adsbygoogle || []).push({});
             </script>
           </div>
-          <div id="store-title" class="title">Store</div>
+          <div id="store-title" class="title">Store
+            <button type="button" id="network-open" hidden>Production</button>
+          </div>
           <div id="upgrade-container">
             <div id="upgrade-list">
               <!-- Burada upgrade'ler görünecek -->
@@ -1587,8 +1607,11 @@
         <span id="closeModal" class="close">&times;</span>
         <h2>Prestige Action</h2>
         <p>
-          Performing prestige will reset all progress, and all items' production
-          will be doubled. Are you sure you want to proceed?
+          Double production and restart this run. Buildings, upgrades, animals,
+          stock and orders reset. Recipes, mastery, equipment and badges stay.
+          Dispatch pauses until you enable it again.
+        </p>
+        <p id="prestige-loss">
         </p>
         <button id="prestigeYes">Yes</button>
         <button id="prestigeNo">No</button>
@@ -1648,6 +1671,7 @@
           <p id="offlineTimeText" class="offline-time-text"></p>
           <div class="offline-earnings-box">
             <span class="offline-earnings-label">Earned while away</span>
+            <p id="network-return"></p>
             <p id="offlineEarningsText" class="offline-earnings-amount"></p>
           </div>
           <p class="offline-efficiency-text">Background / Offline Efficiency: 25%</p>
@@ -1720,6 +1744,8 @@
     </div>
 
     <script defer src="game-content.js?v=1.5.5"></script>
-    <script defer src="script.js?v=1.5.5-2"></script>
+    <script defer src="production-network.js?v=1.6.0"></script>
+    <script defer src="production-panel.js?v=1.6.0"></script>
+    <script defer src="script.js?v=1.6.0"></script>
   </body>
 </html>

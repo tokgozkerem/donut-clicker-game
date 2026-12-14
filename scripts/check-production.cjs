@@ -1,0 +1,362 @@
+// Run with Node, Playwright and Chrome. No live site or persistent profile.
+const { chromium } = require("playwright");
+const fs = require("node:fs");
+const path = require("node:path");
+const assert = require("node:assert/strict");
+const root = path.resolve(__dirname, "..");
+
+(async () => {
+  const browser = await chromium.launch({
+    channel: "chrome",
+    args: ["--disable-background-networking"],
+  });
+  try {
+    const context = await browser.newContext();
+    const errors = [];
+    await context.addInitScript(() => localStorage.setItem("feedbackClosed", "true"));
+    await context.route("**/*", (route) => {
+      const url = new URL(route.request().url());
+      if (url.hostname !== "game.test") return route.abort();
+      const file = path.resolve(root, "." + (url.pathname === "/" ? "/index.html" : url.pathname));
+      if (!file.startsWith(root + path.sep) || !fs.existsSync(file)) return route.abort();
+      return route.fulfill({ path: file });
+    });
+    async function open() {
+      const page = await context.newPage();
+      page.setDefaultTimeout(5000);
+      page.on("pageerror", (e) => errors.push(e.message));
+      page.on("console", (msg) => {
+        if (msg.type() === "error" && !msg.text().includes("Failed to load resource"))
+          errors.push(msg.text());
+      });
+      await page.goto("https://game.test/");
+      await page.waitForFunction(
+        () => window._game?._saveOwner || document.querySelector("#save-warning")?.hidden === false,
+      );
+      return page;
+    }
+    if (process.env.REFERENCE_JS)
+      await context.route("**/script.js*", (r) => r.fulfill({ path: process.env.REFERENCE_JS }));
+    const p = await open();
+    await p.setViewportSize({ width: 1440, height: 900 });
+    const reload = async () => {
+      await p.reload();
+      await p.waitForFunction(() => window._game?._saveOwner);
+    };
+    const click = (selector) => p.locator(selector).click();
+    const tab = (key) => click('#production-panel nav [data-key="' + key + '"]');
+
+    const checkIcons = async (...names) => {
+      const icons = await p.locator("#production-panel img:visible").evaluateAll((nodes) =>
+        Promise.all(
+          nodes.map(async (img) => {
+            await img.decode();
+            return [
+              img.getAttribute("src"),
+              img.naturalWidth,
+              img.naturalHeight,
+              img.width,
+              img.height,
+            ];
+          }),
+        ),
+      );
+      assert.deepEqual(
+        icons,
+        names.map((name) => [`img/production/${name}.webp`, 500, 500, 44, 44]),
+      );
+    };
+
+    const before = await p.evaluate(() => {
+      const g = _game;
+      g.creditDonuts(1e14);
+      for (const key of Object.keys(g.items)) g.buyItem(key);
+      g.setPurchaseAmount(10);
+      for (let i = 0; i < 3; i++) g.buyItem("farm");
+      g.setPurchaseAmount(1);
+      Object.assign(g.farmState.storage, { egg: 1.25, milk: 12, honey: 8 });
+      for (const key of ["Copper", "Iron", "Gold", "Diamond"]) g.ores[key].count = 40;
+      g.ingredients.Dough = { count: 5 };
+      g.ingredients.Sugar = { count: 3 };
+      if (!g.saveGame()) throw Error("fixture save");
+      return g.totalPerSecond;
+    });
+    if (process.env.REFERENCE_JS) await context.unroute("**/script.js*");
+    await reload();
+    assert.equal(await p.evaluate(() => _game.totalPerSecond), before);
+    await click("#network-open");
+    await tab("specials");
+    await checkIcons("eggGlaze", "milkGlaze", "honeyRush", "creamBatch");
+    await p.evaluate(() => {
+      const g = _game;
+      const snapshot = g.decodeSave(localStorage.getItem("gameState"));
+      const n = g.network;
+      for (const change of [
+        (s) => {
+          s.active = { id: "egg", target: "portal", extra: 0, left: 1 };
+        },
+        (s) => {
+          s.products.Cream = 11;
+        },
+        (s) => {
+          s.power = "cursor";
+        },
+        (s) => {
+          s.equipment = ["roller", "roller"];
+        },
+        (s) => {
+          s.rules = [{ mode: "sell", type: "rush", goods: ["egg"], batch: -1, keep: 0 }];
+        },
+        (s) => {
+          s.event = { route: "industry", left: 100 };
+          s.refund = "industry";
+        },
+        (s) => {
+          s.queue = [{ product: "Alloy", left: 1, festival: true }];
+        },
+      ]) {
+        const bad = structuredClone(snapshot);
+        bad.saveVersion = 2;
+        bad.network = structuredClone(n.state);
+        change(bad.network);
+        if (g.decodeSave(g.encryptSave(bad))) throw Error("unsafe network state");
+      }
+    });
+    const secondary = await open();
+    await secondary.evaluate(() => {
+      const g = _game;
+      g.networkUI.open("specials");
+      const stock = g.network.stock("egg");
+      document.querySelector('[data-action="bake"][data-key="egg"]').click();
+      if (g.network.state.active || g.network.stock("egg") !== stock)
+        throw Error("secondary writer");
+    });
+    await secondary.close();
+    await p.bringToFront();
+    if (process.env.PREVIEW) await p.screenshot({ path: process.env.PREVIEW });
+    await click('[data-action="bake"][data-key="egg"]');
+    assert.equal(await p.evaluate(() => _game.network.state.active.id), "egg");
+    await tab("factory");
+    await checkIcons("cream", "alloy");
+    await click('[data-action="order"][data-key="Cream"]');
+    await click('[data-action="order"][data-key="Alloy"]');
+    await reload();
+    await p.evaluate(() => {
+      const g = _game,
+        n = g.network,
+        s = n.state,
+        f = g.farmState;
+      function check(value, label) {
+        if (!value) throw Error(label);
+      }
+      const pass = (seconds) => g.settleTime(g.timeState.settledAt, seconds);
+      check(
+        g.decodeSave(localStorage.getItem("gameStateBackup")).saveVersion === 2,
+        "previous snapshot upgrade",
+      );
+      check(s.queue.length === 2 && n.stock("milk") === 10 && n.stock("egg") === 0.25, "reload");
+      check(!n.bake("egg", "farm", "Dough") && !n.order("Cream"), "double spend");
+      const remaining = s.queue[0].left;
+      g.timeState.inactive = true;
+      pass(600);
+      g.timeState.inactive = false;
+      check(
+        s.products.Cream === 1 &&
+          s.queue.length === 1 &&
+          Math.abs(s.queue[0].left - (remaining - 30)) < 0.001,
+        "offline queue",
+      );
+      check(!s.active, "glaze expiry");
+      check(!n.bake("egg", "farm", "Dough"), "fractional stock");
+      pass(61);
+      check(n.forge("roller") && !n.forge("roller"), "unique gear");
+      check(n.work("Cream") === 81, "roller");
+      check(n.connect("processing") && !n.connect("farm"), "switch cooldown");
+      check(n.order("Alloy") && n.order("Cream"), "new jobs");
+      const milk = n.stock("milk");
+      check(n.cancelWaiting() && n.stock("milk") === milk + 2 && !n.cancelWaiting(), "refund");
+      pass(86.39);
+      check(s.queue.length === 1, "not early");
+      pass(0.02);
+      check(s.products.Alloy === 1 && !s.queue.length, "speed");
+      check(n.startEvent("industry") && n.order("Cream"), "industry");
+      pass(65);
+      check(s.badge && s.extension && !s.event && !n.startEvent("industry"), "reward");
+      check(n.bake("cream", "factory") && s.active.left === 300 && !s.extension, "consume reward");
+      check(n.connect("factory"), "energy");
+      const b = g.getProductionBreakdown().buildings.factory;
+      check(Math.abs(b.effectiveCPS / b.standardOutput - 1.28) < 1e-8, "additive");
+      check(g.saveGame(), "network save");
+      const data = g.decodeSave(localStorage.getItem("gameState"));
+      check(data.saveVersion === 2 && data.network.active.id === "cream", "schema");
+      data.network.products.Alloy = -1;
+      check(!g.decodeSave(g.encryptSave(data)), "bad stock");
+      check(n.pin("Cream"), "pin");
+      check(
+        n.configure([{ mode: "sell", type: "rush", goods: ["milk"], keep: 3, batch: 2 }], true),
+        "configure",
+      );
+      f.storage.milk = 8.6;
+      pass(60);
+      check(Math.abs(n.stock("milk") - 5.6) < 1e-6, "reserved");
+      pass(60);
+      check(Math.abs(n.stock("milk") - 5.6) < 1e-6, "minimum");
+      check(g.saveGame(), "save settings");
+    });
+    await reload();
+    await click("#network-open");
+    for (const k of ["factory", "workshop", "dispatch", "power", "portal"]) {
+      await tab(k);
+      if (k === "workshop") await checkIcons("precisionRoller", "coldStorage", "dispatchScanner");
+      if (k === "power") await checkIcons("energyCore", "processingBoost");
+      if (k === "portal") await checkIcons("bakeryFestival", "industryFestival", "festivalBadge");
+      if (k === "dispatch") {
+        const mode = p.locator(".pn-rule [name=mode]").first();
+        await checkIcons("autoSell");
+        await mode.selectOption("contract");
+        await checkIcons("delivery");
+        await mode.selectOption("off");
+        await checkIcons();
+        await mode.selectOption("sell");
+        await checkIcons("autoSell");
+        await click('[data-action="pause"]');
+        assert.equal(await p.evaluate(() => _game.network.state.enabled), false);
+        await click('[data-action="enable"]');
+        assert.equal(await p.evaluate(() => _game.network.state.enabled), true);
+      }
+    }
+    await p.keyboard.press("Escape");
+    await p.evaluate(() => {
+      _game.openPanel("baker");
+    });
+    await click("#recipe-book-btn");
+    await click('[data-production="specials"]');
+    await p.keyboard.press("Escape");
+    await p.evaluate(() => {
+      document.querySelector(".book-modal").classList.remove("show");
+      _game.openPanel("mine");
+    });
+    await click('[data-production="workshop"]');
+    await p.keyboard.press("Escape");
+    await p.evaluate(() => _game.closePanel());
+    await p.evaluate(() => {
+      const g = _game,
+        n = g.network,
+        s = n.state;
+      const check = (v, k) => {
+        if (!v) throw Error(k);
+      };
+      check(s.enabled && s.equipment.includes("roller") && s.active, "restore");
+      const pass = (seconds) => g.settleTime(g.timeState.settledAt, seconds);
+      const left = s.cooldown;
+      g.timeState.inactive = true;
+      pass(3600);
+      g.timeState.inactive = false;
+      check(s.cooldown === left && !s.active, "active vs offline");
+      pass(left + 1);
+      check(n.startEvent("bakery"), "bakery deposit");
+      const count = n.stock("honey");
+      g.farmState.storage.honey = g.getEffectiveStorageCap("honey");
+      pass(600);
+      check(s.refund === "bakery" && !n.claimRefund(), "overflow hold");
+      g.farmState.storage.honey = count;
+      check(n.claimRefund() && !n.claimRefund(), "single return");
+      check(n.startEvent("bakery") && n.bake("milk", "mine"), "bakery goal");
+      check(s.extension && !s.event, "reward banked");
+      const f = g.farmState;
+      const sale = s.rules[0];
+      const rule = { mode: "contract", type: "rush", goods: ["milk"], keep: 2, batch: 3 };
+      check(!n.configure([rule, sale], true), "second rule locked");
+      s.products.Alloy = 5;
+      const oldCap = g.getEffectiveStorageCap("egg");
+      check(n.forge("storage") && g.getEffectiveStorageCap("egg") === oldCap + 5, "capacity");
+      check(n.forge("scanner") && n.configure([rule, sale], true), "second rule");
+      const contract = g.generateContract("rush", 31, f.mastery.level);
+      contract.requirements = { milk: 3 };
+      contract.duration = 120;
+      f.contracts.lastRefresh = g.getGameTime();
+      f.contracts.board = [contract];
+      f.storage.milk = 9;
+      n.pinContract(0);
+      check(n.pinnedContract === contract && n.reserved("milk") === 6, "contract reserve");
+      check(g.saveGame(), "contract pin save");
+      n.pinContract(0);
+      check(!n.pinnedContract, "unpin contract");
+      const sold = f.stats.totalGoodsSold;
+      g.applyFarmBuff({ category: "QOL", strength: 1, duration: 300 });
+      pass(60);
+      check(
+        f.contracts.active.length === 1 && f.storage.milk === 6 && sold === f.stats.totalGoodsSold,
+        "one contract only",
+      );
+      check(n.configure([sale], true), "restore rule");
+      check(g.saveGame(), "pre prestige");
+      g.totalDonutsEarned = g.nextPrestigeThreshold;
+      g.performPrestige();
+    });
+    await reload();
+    assert.deepEqual(
+      await p.evaluate(() => {
+        const s = _game.network.state;
+        return [
+          s.badge,
+          s.equipment,
+          s.rules.length,
+          s.enabled,
+          s.active,
+          s.extension,
+          s.power,
+          s.queue.length,
+          s.products.Cream,
+        ];
+      }),
+      [true, ["roller", "storage", "scanner"], 1, false, null, false, null, 0, 0],
+    );
+    await p.evaluate(() => {
+      const g = _game,
+        n = g.network;
+      const check = (v, k) => {
+        if (!v) throw Error(k);
+      };
+      const pass = (seconds) => g.settleTime(g.timeState.settledAt, seconds);
+      g.creditDonuts(1e9);
+      g.buyItem("farm");
+      g.buyItem("baker");
+      g.buyAnimal("chicken");
+      // One Baker draw always provides a viable starter recipe.
+      for (let i = 1; i <= 30; i++) {
+        g.timeState.randomState = i * 7919;
+        g.ingredients = {};
+        g.farmState.storage.egg = 0;
+        pass(300);
+        const choice = window.DonutNetwork.ingredients.find((k) => n.stock(k) >= 1);
+        check(choice && n.bake("egg", "farm", choice), "first draw " + i);
+        const active = n.state.active;
+        const expected = g.getProductionBreakdown().specialCPS * 120;
+        pass(120);
+        check(!n.state.active && Math.abs(active.extra - expected) < 1e-4, "contribution");
+      }
+      g.timeState.inactive = true;
+      g.timeState.inactiveElapsed = 0;
+      pass(43200);
+      const balance = g.donutCount;
+      pass(43200);
+      check(g.donutCount === balance, "offline cap");
+      g.timeState.inactive = false;
+      g.timeState.inactiveElapsed = 0;
+      check(g.saveGame(), "long session save");
+      const data = g.decodeSave(localStorage.getItem("gameState"));
+      data.saveVersion = 3;
+      localStorage.setItem("gameState", g.encryptSave(data));
+    });
+    await reload();
+    assert.equal(await p.evaluate(() => _game.saveWritesBlocked && !_game.saveGame()), true);
+    assert.deepEqual(errors, []);
+    console.log("Production integration checks passed");
+  } finally {
+    await browser.close();
+  }
+})().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

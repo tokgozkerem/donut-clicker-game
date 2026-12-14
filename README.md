@@ -36,6 +36,29 @@ Some of the main technical work in the project includes:
 - Long-session performance optimizations
 - Responsive UI behavior across desktop and mobile
 
+## Version 1.6.0 · Production
+
+Open **Production** in the store after acquiring a Baker and a Farm, or an
+eligible building. Specials consume real farm stock and Baker ingredients.
+Process Cream and Alloy at the Factory, then use Alloy at the Mine Workshop.
+Dispatch is opt-in. It replaces 80% auto-collect for the goods covered by
+enabled rules. Pin a recipe, order or contract to protect its stock.
+
+Power a building or the processing line. Start a ten-minute Festival Order
+at the Portal. Dispatch and festival timers pause offline. Specials expire in
+real time. Queued work advances at the existing offline production rate.
+Equipment, the festival badge and paused dispatch preferences survive prestige.
+
+The domain and panel are in `production-network.js` and `production-panel.js`.
+The original simulation owns elapsed time, inventory, income and save writes.
+Use a schema-2-aware build when rolling back. Keep a copy of the previous save
+before testing a downgrade.
+
+With Playwright available to Node and Google Chrome installed, run the local
+integration suite with `node scripts/check-production.cjs`. Set `REFERENCE_JS`
+to the absolute path of a 1.5.5 script to also exercise migration from that build.
+The test uses an isolated profile and intercepts requests locally.
+
 ## Version 1.5.5
 
 The store now uses five matching upgrade icons for each of Neural Network Bakery,
