@@ -183,10 +183,17 @@
       .replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
   }
 
+  const panelHints = {
+    farm: "Click to manage your farm and animals!",
+    mine: "Click to manage your mine and workers!",
+    baker: "Click to manage your bakery and workers!",
+    factory: "Click to process goods and upgrade your machinery!",
+  };
+
   class Game {
     constructor() {
-      this.currentVersion = "1.7.0";
-      this.saveVersion = 3;
+      this.currentVersion = "1.8.0";
+      this.saveVersion = 4;
       this.network = new window.DonutNetwork.ProductionNetwork(this);
       this.productionStateVersion = 0;
       this.productionSnapshotContext = null;
@@ -1277,13 +1284,7 @@
         storeItem.addEventListener(
           "click",
           this._throttle((event) => {
-            if (
-              event.target.closest(".item-img img.active-mine-effect") ||
-              event.target.closest(".item-img img.active-baker-effect") ||
-              event.target.closest(".item-img img.active-farm-effect")
-            ) {
-              return;
-            }
+            if (event.target.closest(".item-img img.active-panel-image")) return;
             this.buyItem(itemKey);
           }, 100),
         );
@@ -1710,13 +1711,7 @@
               totalElem.textContent = this.formatNumber(item.count, "count");
             }
 
-            // Building panel effects
-            if (key === "mine" || key === "baker" || key === "farm") {
-              const img = this.domCache.get(`${key}Image`);
-              if (img) {
-                img.classList.toggle(`active-${key}-effect`, item.count >= 1);
-              }
-            }
+            if (panelHints[key]) this.updatePanelImage(key);
             this.lastUpdateValues.buildingCounts[key] = item.count;
           }
         }
@@ -1890,8 +1885,8 @@
         const special = active?.target === key ? window.DonutNetwork.specials[active.id].bonus : 0;
         const energy = power === key ? 0.08 : 0;
         // Rush diverts part of one unit, without repricing markets or base click rewards.
-        const share = key === "factory" && count && this.network.state.queue[0]?.rush
-          ? 1 - this.network.rushShare / count : 1;
+        const share = key === "factory" && count > 0
+          ? this.network.rushedOutputShare(count) : 1;
         const localRate = standardRate * (1 + special + energy) * share;
         const standardOutput = count === 0 ? 0 : count * (standardRate * boostedMultiplier);
         standardCPS += standardOutput;
@@ -2258,6 +2253,8 @@
     setTimeVisibility(hidden) {
       this.settleTime();
       if (hidden === this.timeState.inactive) return;
+      if (!hidden && (this.timeState.inactiveElapsed >= 60000 || this.network.finishedOrders))
+        this.network.flushFactoryReport();
       this.timeState.inactive = hidden;
       this.timeState.inactiveElapsed = 0;
       this._timeMonotonic = performance.now();
@@ -5533,6 +5530,26 @@
         .querySelector(`.purchase-options button[data-amount="${amount}"]`)
         .classList.add("selected");
     }
+    updatePanelImage(key, firstPurchase = false) {
+      const img = this.domCache.get(key + "Image");
+      const owned = this.items[key].count > 0;
+      img.classList.toggle("active-panel-image", owned);
+      img.title = owned ? panelHints[key] : "";
+      if (!owned) this.clearPanelHint(key);
+      if (!firstPurchase || img.classList.contains("new-feature")) return;
+      img.classList.add("pulse-effect", "new-feature");
+      const label = document.createElement("div");
+      label.className = "new-feature-label";
+      label.textContent = "Click!";
+      img.parentElement.append(label);
+    }
+
+    clearPanelHint(key) {
+      const img = this.domCache.get(key + "Image");
+      img.classList.remove("pulse-effect", "new-feature");
+      img.parentElement.querySelector(".new-feature-label")?.remove();
+    }
+
     buyItem(itemKey, isAutomatic = false) {
       this.settleBeforeMutation();
       const item = this.items[itemKey];
@@ -5541,9 +5558,7 @@
       if (this.donutCount >= bulkCost) {
         this.donutCount -= bulkCost;
 
-        const isFirstMine = itemKey === "mine" && item.count === 0;
-        const isFirstBaker = itemKey === "baker" && item.count === 0;
-        const isFirstFarm = itemKey === "farm" && item.count === 0;
+        const unlocksPanel = item.count === 0 && panelHints[itemKey];
 
         // Attribute the rounded transaction total exactly once across all tiers.
         const discount = this.buildingDiscount();
@@ -5573,95 +5588,7 @@
         if (itemKey === "mine") this.refreshOreMarketReference();
         this.refreshRecipeAvailability();
 
-        // Farm için panel kontrolü
-        if (isFirstFarm) {
-          const farmImage = document.querySelector(
-            '.store-item[data-item="farm"] .item-img img',
-          );
-          farmImage.classList.add("active-farm-effect");
-          farmImage.classList.add("pulse-effect", "new-feature");
-
-          const newLabel = document.createElement("div");
-          newLabel.className = "new-feature-label";
-          newLabel.textContent = "Click!";
-          farmImage.parentElement.appendChild(newLabel);
-
-          farmImage.setAttribute(
-            "title",
-            "Click to manage your farm and animals!",
-          );
-
-          farmImage.addEventListener(
-            "click",
-            () => {
-              farmImage.classList.remove("pulse-effect", "new-feature");
-              const label =
-                farmImage.parentElement.querySelector(".new-feature-label");
-              if (label) label.remove();
-            },
-            { once: true },
-          );
-        }
-
-        // Mine için panel kontrolü
-        if (isFirstMine) {
-          const mineImage = document.querySelector(
-            '.store-item[data-item="mine"] .item-img img',
-          );
-          mineImage.classList.add("active-mine-effect");
-          mineImage.classList.add("pulse-effect", "new-feature");
-
-          const newLabel = document.createElement("div");
-          newLabel.className = "new-feature-label";
-          newLabel.textContent = "Click!";
-          mineImage.parentElement.appendChild(newLabel);
-
-          mineImage.setAttribute(
-            "title",
-            "Click to manage your mine and workers!",
-          );
-
-          mineImage.addEventListener(
-            "click",
-            () => {
-              mineImage.classList.remove("pulse-effect", "new-feature");
-              const label =
-                mineImage.parentElement.querySelector(".new-feature-label");
-              if (label) label.remove();
-            },
-            { once: true },
-          );
-        }
-
-        // Baker için panel kontrolü
-        if (isFirstBaker) {
-          const bakerImage = document.querySelector(
-            '.store-item[data-item="baker"] .item-img img',
-          );
-          bakerImage.classList.add("active-baker-effect");
-          bakerImage.classList.add("pulse-effect", "new-feature");
-
-          const newLabel = document.createElement("div");
-          newLabel.className = "new-feature-label";
-          newLabel.textContent = "Click!";
-          bakerImage.parentElement.appendChild(newLabel);
-
-          bakerImage.setAttribute(
-            "title",
-            "Click to manage your bakery and workers!",
-          );
-
-          bakerImage.addEventListener(
-            "click",
-            () => {
-              bakerImage.classList.remove("pulse-effect", "new-feature");
-              const label =
-                bakerImage.parentElement.querySelector(".new-feature-label");
-              if (label) label.remove();
-            },
-            { once: true },
-          );
-        }
+        if (unlocksPanel) this.updatePanelImage(itemKey, true);
 
         this.updateTotalPerSecond();
         const previousQuestSaveDelay = this._questSaveDelay;
@@ -6837,6 +6764,7 @@
     }
 
     openPanel(type) {
+      if (panelHints[type]) this.clearPanelHint(type);
       clearTimeout(this.panelCloseTimer);
       // Önce tüm panelleri gizle
       document.querySelectorAll(".footer-panel").forEach((panel) => {
@@ -7067,7 +6995,9 @@
         }
 
         const perUnitText = `Each <strong>${item.name}</strong> produces <strong>${formattedCurrentProduction} donuts</strong> per second`;
-        const buildingLabel = item.count === 1 ? item.name : `${item.name}s`;
+        const buildingLabel = item.count === 1
+          ? item.name
+          : item.name.replace(/([^aeiou])y$/i, "$1ie") + "s";
         const totalOutputText = `${this.formatNumber(item.count, "count")} <strong>${buildingLabel}</strong> producing <strong>${formattedItemProduction} donuts</strong> per second`;
         const totalProducedText = `Total produced: ${this.formatNumber(item.totalProduced, "count")}`;
         const contributionText = `Contributing ${percentageOfTotal.toFixed(1)}% of total production`;
@@ -7475,6 +7405,7 @@
       ];
       const prior = resources();
       const earnings = this.settleTime(now);
+      if (gap >= 60000 || this.network.finishedOrders) this.network.flushFactoryReport();
       if (gap >= 60000) {
         const labels = ["ore", "ingredients", "farm goods"];
         resources().forEach((amount,i) => {
@@ -7516,7 +7447,7 @@
       timeText.textContent = `You were away for ${timeString.trim()}` +
         (offlineTime > this.MAX_OFFLINE_TIME ? " · 12h production cap" : "");
       earningsText.textContent = `+${this.formatNumber(earnings)} donuts`;
-      document.getElementById("network-return").textContent = this.network.summary.splice(0).join(" · ");
+      document.getElementById("network-return").textContent = this.network.summary.splice(0).join("\n");
 
       modal.style.display = "flex";
 
@@ -8441,9 +8372,9 @@
           if (!backup.ok) return false;
           // A v1 client falls back to the backup on an unknown primary.
           // Preserve the previous snapshot, but seal both slots at the current version together.
-          const fallback = [1, 2].includes(previous.saveVersion)
+          const fallback = [1, 2, 3].includes(previous.saveVersion)
             ? this.encryptSave({ ...previous, saveVersion: this.saveVersion,
-                network: previous.saveVersion === 2 ? previous.network : window.DonutNetwork.ProductionNetwork.initialState() })
+                network: previous.saveVersion >= 2 ? previous.network : window.DonutNetwork.ProductionNetwork.initialState() })
             : primary.value;
           if (fallback !== primary.value && !this.decodeSave(fallback)) return false;
           if (backup.value !== fallback && !this.writeStorage("gameStateBackup", fallback)) {
@@ -9030,12 +8961,8 @@
         // Verify the historical checksum BEFORE targeted load-only repairs.
         // Strict candidate/backup validation never repairs an invalid stored slot.
         if (!this.hasSafeSaveKeys(data)) return null;
-        // Old jobs have no initial work total. Keep their remaining work as saved.
-        if (data?.saveVersion === 2 && data.network && typeof data.network === "object") {
-          data.network.machines = [];
-          if (Array.isArray(data.network.queue) &&
-              data.network.queue.some(j => j?.rush !== undefined || j?.total !== undefined)) return null;
-        }
+        if ([2, 3].includes(data?.saveVersion) &&
+            !window.FactoryRules.migrate(data.network, data.saveVersion)) return null;
         if (recoverMineState) data = this.recoverMineSaveData(data);
         if (recoverBakerState) data = this.recoverBakerSaveData(data);
         return this.isValidSaveData(data) ? data : null;
@@ -9095,7 +9022,7 @@
         return false;
       if (
         data.saveVersion !== undefined &&
-        ![0, 1, 2, this.saveVersion].includes(data.saveVersion)
+        ![0, 1, 2, 3, this.saveVersion].includes(data.saveVersion)
       )
         return false;
 

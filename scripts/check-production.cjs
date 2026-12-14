@@ -14,11 +14,16 @@ const root = path.resolve(__dirname, "..");
     const context = await browser.newContext();
     const errors = [];
     await context.addInitScript(() => localStorage.setItem("feedbackClosed", "true"));
+    let reference = process.env.REFERENCE_DIR;
     await context.route("**/*", (route) => {
       const url = new URL(route.request().url());
       if (url.hostname !== "game.test") return route.abort();
-      const file = path.resolve(root, "." + (url.pathname === "/" ? "/index.html" : url.pathname));
-      if (!file.startsWith(root + path.sep) || !fs.existsSync(file)) return route.abort();
+      const base =
+        reference && (url.pathname === "/" || /\.(js|css)$/.test(url.pathname))
+          ? path.resolve(reference)
+          : root;
+      const file = path.resolve(base, "." + (url.pathname === "/" ? "/index.html" : url.pathname));
+      if (!file.startsWith(base + path.sep) || !fs.existsSync(file)) return route.abort();
       return route.fulfill({ path: file });
     });
     async function open() {
@@ -78,12 +83,40 @@ const root = path.resolve(__dirname, "..");
       for (const key of ["Copper", "Iron", "Gold", "Diamond"]) g.ores[key].count = 40;
       g.ingredients.Dough = { count: 5 };
       g.ingredients.Sugar = { count: 3 };
+      if (g.saveVersion === 3) {
+        g.network.state.products.Alloy = 2;
+        if (
+          !g.network.install("conveyor") ||
+          !g.network.order("Alloy") ||
+          !g.network.rush(g.network.state.queue[0])
+        )
+          throw Error("old queue setup");
+        g.updateTotalPerSecond();
+      }
       if (!g.saveGame()) throw Error("fixture save");
       return g.totalPerSecond;
     });
+    const previousVersion = await p.evaluate(() => _game.saveVersion);
+    reference = null;
     if (process.env.REFERENCE_JS) await context.unroute("**/script.js*");
     await reload();
     assert.equal(await p.evaluate(() => _game.totalPerSecond), before);
+    if (previousVersion === 3)
+      await p.evaluate(() => {
+        const g = _game,
+          n = g.network,
+          job = n.state.lines[0].queue[0];
+        if (n.state.machines.conveyor !== 1 || !job.rush || job.total !== 108 || job.left <= 0)
+          throw Error("legacy machine and rush");
+        // Restore fixture stock for the common gameplay sequence.
+        n.reset();
+        n.state.machines.conveyor = 0;
+        g.ores.Copper.count = 40;
+        g.ores.Iron.count = 40;
+        g.invalidateProductionSnapshot();
+        g.updateTotalPerSecond();
+        if (!g.saveGame()) throw Error("v3 to v4 save");
+      });
     await click('.store-item[data-item="portal"] .item-img img');
     await tab("specials");
     await checkIcons("eggGlaze", "milkGlaze", "honeyRush", "creamBatch");
@@ -95,21 +128,30 @@ const root = path.resolve(__dirname, "..");
       legacy.saveVersion = 2;
       legacy.network = structuredClone(n.state);
       delete legacy.network.machines;
+      legacy.network.products = { Cream: 0, Alloy: 0 };
       legacy.network.queue = [{ product: "Cream", left: 25, festival: false }];
       const migrated = g.decodeSave(g.encryptSave(legacy));
-      if (migrated?.network.queue[0].left !== 25 || migrated.network.machines.length)
+      if (migrated?.network.lines[0].queue[0].left !== 25 || migrated.network.machines.drive !== 0)
         throw Error("v2 queue");
+      legacy.saveVersion = 3;
+      legacy.network.machines = ["conveyor", "racks", "drive"];
+      legacy.network.queue[0].rush = true;
+      const previous = g.decodeSave(g.encryptSave(legacy))?.network;
+      if (previous?.machines.racks !== 1 || !previous.lines[0].queue[0].rush)
+        throw Error("v3 migration");
       for (const change of [
         (s) => {
           s.machines = ["drive", "drive"];
         },
         (s) => {
-          s.queue = [{ product: "Cream", left: 10, total: 5, festival: false }];
+          s.lines[0].queue = [
+            { product: "Cream", mode: "balanced", left: 10, total: 5, festival: false },
+          ];
         },
         (s) => {
-          s.queue = [
-            { product: "Cream", left: 10, festival: false },
-            { product: "Cream", left: 10, rush: true, festival: false },
+          s.lines[0].queue = [
+            { product: "Cream", mode: "balanced", left: 10, festival: false },
+            { product: "Cream", mode: "balanced", left: 10, rush: true, festival: false },
           ];
         },
         (s) => {
@@ -132,11 +174,11 @@ const root = path.resolve(__dirname, "..");
           s.refund = "industry";
         },
         (s) => {
-          s.queue = [{ product: "Alloy", left: 1, festival: true }];
+          s.lines[0].queue = [{ product: "Alloy", mode: "balanced", left: 1, festival: true }];
         },
       ]) {
         const bad = structuredClone(snapshot);
-        bad.saveVersion = 3;
+        bad.saveVersion = 4;
         bad.network = structuredClone(n.state);
         change(bad.network);
         if (g.decodeSave(g.encryptSave(bad))) throw Error("unsafe network state");
@@ -159,6 +201,12 @@ const root = path.resolve(__dirname, "..");
     await p.keyboard.press("Escape");
     const factory = '.store-item[data-item="factory"] .item-img img';
     const fx = (key) => click('#factory-panel [data-field="' + key + '"]');
+    await p.locator(factory).hover();
+    await p.waitForFunction(
+      (selector) =>
+        getComputedStyle(document.querySelector(selector)).transform.startsWith("matrix(1.1,"),
+      factory,
+    );
     await click(factory);
     assert.equal(await p.locator("#network-open").count(), 0);
     assert.equal(await p.evaluate(() => _game.items.factory.count), 1);
@@ -170,9 +218,14 @@ const root = path.resolve(__dirname, "..");
     await p.locator(factory).press("Enter");
     assert.equal(await p.locator("#factory-panel").isVisible(), true);
     assert.equal(await p.evaluate(() => _game.items.factory.count), 1);
+    const field = (key) => p.locator('#factory-panel [data-field="' + key + '"]');
     await click('[data-product="Cream"]');
+    assert.match(await field("use").innerText(), /Cream Batch/);
     await fx("order");
     await click('[data-product="Alloy"]');
+    assert.match(await field("use").innerText(), /Mine equipment/);
+    assert.equal(await field("normalRate").innerText(), "255,0");
+    assert.equal(await field("rushRate").innerText(), "127,5");
     assert.equal(await p.locator("[data-material=milk]").isVisible(), false);
     assert.equal(
       await p.locator("#factory-panel img:visible").evaluateAll(async (nodes) => {
@@ -202,19 +255,22 @@ const root = path.resolve(__dirname, "..");
       }
       const pass = (seconds) => g.settleTime(g.timeState.settledAt, seconds);
       check(
-        g.decodeSave(localStorage.getItem("gameStateBackup")).saveVersion === 3,
+        g.decodeSave(localStorage.getItem("gameStateBackup")).saveVersion === 4,
         "previous snapshot upgrade",
       );
-      check(s.queue.length === 2 && n.stock("milk") === 10 && n.stock("egg") === 0.25, "reload");
+      check(
+        s.lines[0].queue.length === 2 && n.stock("milk") === 10 && n.stock("egg") === 0.25,
+        "reload",
+      );
       check(!n.bake("egg", "farm", "Dough") && !n.order("Cream"), "double spend");
-      const remaining = s.queue[0].left;
+      const remaining = s.lines[0].queue[0].left;
       g.timeState.inactive = true;
       pass(600);
       g.timeState.inactive = false;
       check(
         s.products.Cream === 1 &&
-          s.queue.length === 1 &&
-          Math.abs(s.queue[0].left - (remaining - 30)) < 0.001,
+          s.lines[0].queue.length === 1 &&
+          Math.abs(s.lines[0].queue[0].left - (remaining - 30)) < 0.001,
         "offline queue",
       );
       check(!s.active, "glaze expiry");
@@ -227,9 +283,9 @@ const root = path.resolve(__dirname, "..");
       const milk = n.stock("milk");
       check(n.cancelWaiting() && n.stock("milk") === milk + 2 && !n.cancelWaiting(), "refund");
       pass(86.39);
-      check(s.queue.length === 1, "not early");
+      check(s.lines[0].queue.length === 1, "not early");
       pass(0.02);
-      check(s.products.Alloy === 1 && !s.queue.length, "speed");
+      check(s.products.Alloy === 1 && !s.lines[0].queue.length, "speed");
       check(n.startEvent("industry") && n.order("Cream"), "industry");
       pass(65);
       check(s.badge && s.extension && !s.event && !n.startEvent("industry"), "reward");
@@ -239,7 +295,7 @@ const root = path.resolve(__dirname, "..");
       check(Math.abs(b.effectiveCPS / b.standardOutput - 1.28) < 1e-8, "additive");
       check(g.saveGame(), "network save");
       const data = g.decodeSave(localStorage.getItem("gameState"));
-      check(data.saveVersion === 3 && data.network.active.id === "cream", "schema");
+      check(data.saveVersion === 4 && data.network.active.id === "cream", "schema");
       data.network.products.Alloy = -1;
       check(!g.decodeSave(g.encryptSave(data)), "bad stock");
       check(n.pin("Cream"), "pin");
@@ -349,13 +405,16 @@ const root = path.resolve(__dirname, "..");
       g.networkUI.refresh();
     });
     await click(factory);
+    const preview = await field("rushRate").innerText();
     await fx("rush");
+    assert.equal(await field("rate").innerText(), preview + " donuts/s");
+    assert.equal(await field("rushLabel").innerText(), "Rush active");
     await p.evaluate(() => {
       const g = _game,
         n = g.network;
-      if (!n.state.queue[0]?.rush) throw Error("rush action");
+      if (!n.state.lines[0].queue[0]?.rush) throw Error("rush action");
       const data = g.decodeSave(localStorage.getItem("gameState"));
-      if (!data.network.queue[0].rush) throw Error("rush persistence");
+      if (!data.network.lines[0].queue[0].rush) throw Error("rush persistence");
     });
     await reload();
     await p.evaluate(() => {
@@ -365,8 +424,8 @@ const root = path.resolve(__dirname, "..");
       const check = (v, k) => {
         if (!v) throw Error(k);
       };
-      const job = s.queue[0];
-      check(job.rush && !n.rush(job) && !n.rush(s.queue[1]), "rush lock and reload");
+      const job = s.lines[0].queue[0];
+      check(job.rush && !n.rush(job) && !n.rush(s.lines[0].queue[1]), "rush lock and reload");
       const b = g.getProductionBreakdown().buildings.factory;
       const remaining = n.duration(job);
       g.timeState.inactive = true;
@@ -374,7 +433,9 @@ const root = path.resolve(__dirname, "..");
       g.settleTime(g.timeState.settledAt, (remaining + 5) / g.OFFLINE_EFFICIENCY);
       g.timeState.inactive = false;
       check(
-        s.queue.length === 1 && !s.queue[0].rush && Math.abs(s.queue[0].left - 103) < 0.001,
+        s.lines[0].queue.length === 1 &&
+          !s.lines[0].queue[0].rush &&
+          Math.abs(s.lines[0].queue[0].left - 103) < 0.001,
         "offline rush boundary",
       );
       check(!n.rush(job), "stale rush");
@@ -423,12 +484,12 @@ const root = path.resolve(__dirname, "..");
           s.active,
           s.extension,
           s.power,
-          s.queue.length,
+          s.lines[0].queue.length,
           s.products.Cream,
         ];
       }),
       [
-        ["conveyor", "racks", "drive"],
+        { conveyor: 1, racks: 1, drive: 1, robot: 0, recycler: 0, regulator: 0 },
         true,
         ["roller", "storage", "scanner"],
         1,
@@ -472,9 +533,150 @@ const root = path.resolve(__dirname, "..");
       check(g.donutCount === balance, "offline cap");
       g.timeState.inactive = false;
       g.timeState.inactiveElapsed = 0;
-      check(g.saveGame(), "long session save");
+      g.buyItem("mine");
+      g.setPurchaseAmount(10);
+      g.buyItem("factory");
+      g.setPurchaseAmount(1);
+      g.farmState.storage.milk = 3;
+      g.updateDisplay();
+    });
+    const hint = p.locator('[data-item="factory"] .new-feature-label');
+    assert.equal(await hint.innerText(), "Click!");
+    // Target the stationary wrapper at the badge, while the image itself pulses.
+    const factoryIcon = p.locator('[data-item="factory"] .item-img');
+    await factoryIcon.hover();
+    await p.waitForFunction(() =>
+      document.querySelector("#item-info-panel").innerText.includes("Factories"),
+    );
+    if (process.env.FACTORY_PREVIEW) {
+      await p.evaluate(() =>
+        Promise.all(
+          document
+            .getAnimations()
+            .filter((a) => a instanceof CSSTransition)
+            .map((a) => a.finished.catch(() => {})),
+        ),
+      );
+      await p.screenshot({ path: process.env.FACTORY_PREVIEW + ".hint.png" });
+    }
+    await factoryIcon.click({ position: { x: 45, y: 10 } });
+    assert.equal(await hint.count(), 0);
+    assert.equal(await p.evaluate(() => _game.items.factory.count), 10);
+    await click('[data-product="Cream"]');
+    await fx("order");
+    assert.match(await field("share").innerText(), /30% of one Factory/);
+    const expected = await p.evaluate(() => {
+      const g = _game;
+      return g.formatNumber(
+        g.getProductionBreakdown().buildings.factory.effectiveCPS * 0.97,
+        "perSecond",
+      );
+    });
+    assert.equal(await field("rushRate").innerText(), expected);
+    await fx("rush");
+    assert.equal(await field("rate").innerText(), expected + " donuts/s");
+    await p.evaluate(() => {
+      const g = _game;
+      g.creditDonuts(1e17);
+      g.setPurchaseAmount(100);
+      g.buyItem("factory");
+      g.setPurchaseAmount(1);
+      g.ores.Copper.count = 200;
+      g.ores.Iron.count = 80;
+      g.ores.Gold.count = 10;
+      g.ores.Diamond.count = 10;
+      g.farmState.storage.milk = 15;
+      g.farmState.storage.honey = 6;
+      g.ingredients.Sugar = { count: 5 };
+      g.ingredients.Dough = { count: 5 };
+      g.networkUI.refresh();
+    });
+    const view = (key) => click('#factory-panel [data-view="' + key + '"]');
+    const line = (index) => click('#factory-panel [data-line="' + index + '"]');
+    const capture = async (name) => {
+      if (process.env.FACTORY_PREVIEW)
+        await p.screenshot({ path: process.env.FACTORY_PREVIEW + "." + name + ".png" });
+    };
+    await view("auto");
+    await field("autoProduct").selectOption("Alloy");
+    await field("target").fill("8");
+    await p.locator('#factory-panel input[name="Copper"]').fill("20");
+    await p.locator('#factory-panel input[name="Iron"]').fill("10");
+    await fx("enable");
+    await line(1);
+    await field("autoProduct").selectOption("Cream");
+    await field("target").fill("6");
+    await fx("enable");
+    await line(2);
+    await field("autoProduct").selectOption("Steel");
+    await field("target").fill("2");
+    await fx("enable");
+    await fx("smart");
+    await line(0);
+    await capture("auto");
+    await view("line");
+    await field("mode").selectOption("efficient");
+    await click('[data-product="Glaze"]');
+    assert.match(await field("use").innerText(), /Royal Ring/);
+    await capture("advanced");
+    await view("machinery");
+    await capture("machines");
+    await view("progression");
+    assert.equal(await p.locator(".fx-stages .reached").count(), 9);
+    await reload();
+    await p.evaluate(() => {
+      const g = _game,
+        n = g.network,
+        s = n.state;
+      if (!s.smart || s.lines.some((l) => !l.rule.enabled) || s.lines[0].rule.keep.Copper !== 20)
+        throw Error("saved automation");
+      g.timeState.inactive = true;
+      g.timeState.inactiveElapsed = 0;
+      const income = g.settleTime(g.timeState.settledAt, 8 * 3600);
+      g.timeState.inactive = false;
+      g.timeState.inactiveElapsed = 0;
+      if (s.products.Alloy !== 8 || s.products.Cream !== 6 || s.products.Steel !== 2)
+        throw Error("offline targets " + JSON.stringify(s.products));
+      n.flushFactoryReport();
+      if (!n.lastFactoryReport.includes("Target reached")) throw Error("factory report");
+      if (!g.saveGame()) throw Error("industrial save");
+      g.showOfflineModal(8 * 3600000, income);
+    });
+    await p.locator("#offlineModal").evaluate((el) =>
+      Promise.all(
+        el
+          .getAnimations({ subtree: true })
+          .filter((a) => a.effect.getTiming().iterations === 1)
+          .map((a) => a.finished),
+      ),
+    );
+    await capture("report");
+    await click("#closeOfflineModal");
+    await click(factory);
+    await view("progression");
+    await capture("growth");
+    await view("auto");
+    await fx("pause");
+    assert.equal(await p.evaluate(() => _game.network.state.lines[0].rule.enabled), false);
+    await view("line");
+    await click('[data-product="Glaze"]');
+    await fx("order");
+    await p.evaluate(() => {
+      const g = _game;
+      g.settleTime(g.timeState.settledAt, 200);
+      if (!g.network.stock("Glaze")) throw Error("glaze job");
+      g.networkUI.refresh();
+    });
+    await fx("visit");
+    await p.locator("#pn-target-royal").selectOption("factory");
+    await click('[data-action="bake"][data-key="royal"]');
+    assert.equal(await p.evaluate(() => _game.network.state.active.id), "royal");
+    await p.keyboard.press("Escape");
+    await p.evaluate(() => {
+      const g = _game;
+      if (!g.saveGame()) throw Error("long session save");
       const data = g.decodeSave(localStorage.getItem("gameState"));
-      data.saveVersion = 4;
+      data.saveVersion = 5;
       localStorage.setItem("gameState", g.encryptSave(data));
     });
     await reload();

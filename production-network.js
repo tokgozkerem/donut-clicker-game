@@ -32,11 +32,18 @@
       bonus: 0.2,
       seconds: 240,
     },
+    butter: {
+      name: "Butter Brioche",
+      cost: { Butter: 1, Dough: 1 },
+      target: "farm",
+      farms: 1,
+      bonus: 0.25,
+      seconds: 300,
+    },
+    royal: { name: "Royal Ring", cost: { Glaze: 1, Dough: 1 }, farms: 1, bonus: 0.3, seconds: 300 },
   };
-  const jobs = {
-    Cream: { cost: { milk: 2 }, seconds: 90 },
-    Alloy: { cost: { Copper: 6, Iron: 2 }, seconds: 120 },
-  };
+  const F = window.FactoryRules;
+  const { jobs, machines, modes } = F;
   const gear = {
     roller: {
       name: "Precision Roller",
@@ -54,23 +61,6 @@
       effect: "A second dispatch rule. One shipment per minute.",
     },
   };
-  const machines = {
-    conveyor: {
-      name: "Industrial Conveyor",
-      cost: { Alloy: 2 },
-      effect: "New orders require 10% less work.",
-    },
-    racks: {
-      name: "Storage Racks",
-      cost: { Alloy: 1, Cream: 2 },
-      effect: "+5 storage each for Cream and Alloy.",
-    },
-    drive: {
-      name: "Precision Drive",
-      cost: { Alloy: 3, Cream: 3 },
-      effect: "Rush uses 30% of one Factory instead of 50%.",
-    },
-  };
   const routes = {
     bakery: { cost: { Cream: 1, honey: 2 }, task: "Activate a new special." },
     industry: { cost: { Alloy: 1 }, task: "Order and finish a new factory job." },
@@ -78,7 +68,7 @@
   const goods = ["egg", "milk", "honey", "wool", "truffle"];
   const ingredients = ["Dough", "Sugar", "Chocolate"];
   const types = ["rush", "standard", "longhaul"];
-  const capacity = (s) => (s.machines.includes("racks") ? 15 : 10);
+
   const contractId = (id) => typeof id === "string" && /^contract_\d+(?:\.\d+)?_\d+$/.test(id);
   const has = (table, key) => typeof key === "string" && Object.hasOwn(table, key);
   const object = (v) => !!v && typeof v === "object" && !Array.isArray(v);
@@ -101,14 +91,13 @@
 
   function fresh(previous) {
     return {
-      machines: previous?.machines ?? [],
+      ...F.fresh(previous),
       equipment: previous?.equipment ?? [],
       badge: previous?.badge ?? false,
       rules: previous?.rules ?? [],
       enabled: false,
       dispatchIn: 60,
-      products: { Cream: 0, Alloy: 0 },
-      queue: [],
+
       power: null,
       switchAt: 0,
       active: null,
@@ -126,6 +115,9 @@
       this.state = fresh();
       this.summary = [];
       this.lastDispatch = "";
+      this.finished = {};
+      this.finishedOrders = 0;
+      this.lastFactoryReport = "";
     }
 
     static initialState() {
@@ -136,6 +128,9 @@
       this.state = fresh(this.state);
       this.summary = [];
       this.lastDispatch = "";
+      this.finished = {};
+      this.finishedOrders = 0;
+      this.lastFactoryReport = "";
     }
 
     static valid(s, items, buildings) {
@@ -143,9 +138,7 @@
         has(buildings, k) && has(items, k) && items[k].count > 0 && k !== "cursor";
       if (
         !object(s) ||
-        !Array.isArray(s.machines) ||
-        !s.machines.every((k) => has(machines, k)) ||
-        new Set(s.machines).size !== s.machines.length ||
+        !F.valid(s, items.factory?.count ?? 0) ||
         !Array.isArray(s.equipment) ||
         !s.equipment.every((k) => has(gear, k)) ||
         new Set(s.equipment).size !== s.equipment.length ||
@@ -157,26 +150,6 @@
         s.rules.length > (s.equipment.includes("scanner") ? 2 : 1) ||
         !s.rules.every(validRule) ||
         (s.enabled && (!owned("logisticCenter") || !s.rules.length)) ||
-        !object(s.products) ||
-        Object.keys(s.products).length !== 2 ||
-        !Array.isArray(s.queue) ||
-        s.queue.length > 2 ||
-        !s.queue.every(
-          (j, i) =>
-            object(j) &&
-            has(jobs, j.product) &&
-            j.left > 0 &&
-            within(j.left, jobs[j.product].seconds) &&
-            (j.total === undefined ||
-              (within(j.total, jobs[j.product].seconds) && j.total >= j.left)) &&
-            (j.rush === undefined || (i === 0 && j.rush === true)) &&
-            typeof j.festival === "boolean" &&
-            (!j.festival || s.event?.route === "industry"),
-        ) ||
-        !Object.keys(jobs).every((k) =>
-          units(s.products[k], capacity(s) - s.queue.filter((j) => j.product === k).length),
-        ) ||
-        (s.queue.length && !owned("factory")) ||
         !within(s.switchAt, Number.MAX_SAFE_INTEGER) ||
         (s.power !== null &&
           (!owned("powerPlant") ||
@@ -238,8 +211,7 @@
     }
     room(key) {
       if (goods.includes(key)) return this.game.getEffectiveStorageCap(key);
-      if (has(jobs, key))
-        return capacity(this.state) - this.state.queue.filter((j) => j.product === key).length;
+      if (has(jobs, key)) return this.capacity - F.scheduled(this.state, key);
       return Number.MAX_SAFE_INTEGER;
     }
     transfer(cost, returning = false) {
@@ -289,75 +261,211 @@
       return true;
     }
 
+    get factoryCount() {
+      return this.game.items.factory.count;
+    }
+    get lineCount() {
+      return F.lineCount(this.factoryCount);
+    }
+    get queueLimit() {
+      return F.queueLimit(this.factoryCount);
+    }
+    get capacity() {
+      return F.capacity(this.state.machines.racks);
+    }
+    get autoLimit() {
+      return Math.min(this.capacity, F.autoLimit(this.state.machines.robot));
+    }
+    get rushShare() {
+      return F.rushShare(this.state.machines.drive);
+    }
+    get rushCount() {
+      return this.state.lines.reduce((a, l) => a + Number(!!l.queue[0]?.rush), 0);
+    }
+    rushedOutputShare(count, rushes = this.rushCount) {
+      return count > 0 ? 1 - (this.rushShare * rushes) / count : 1;
+    }
     install(id) {
       const s = this.state;
       if (
         !has(machines, id) ||
         !this.owns("factory") ||
-        s.machines.includes(id) ||
-        !this.transfer(machines[id].cost)
+        s.machines[id] >= machines[id].max ||
+        !this.transfer(F.upgradeCost(id, s.machines[id]))
       )
         return false;
-      s.machines.push(id);
+      s.machines[id]++;
       return true;
     }
-    get capacity() {
-      return capacity(this.state);
-    }
-    get rushShare() {
-      return this.state.machines.includes("drive") ? 0.3 : 0.5;
+    installExpress() {
+      if (this.state.express || !this.owns("logisticCenter") || !this.transfer({ Parts: 2 }))
+        return false;
+      this.state.express = true;
+      this.state.dispatchIn = Math.min(45, this.state.dispatchIn);
+      return true;
     }
     rush(expected) {
       if (
         !expected ||
-        expected !== this.state.queue[0] ||
+        !this.state.lines.some((l) => l.queue[0] === expected) ||
         expected.rush ||
-        expected.left / this.speed < 3
+        this.duration(expected) < 3
       )
         return false;
       expected.rush = true;
       this.game.invalidateProductionSnapshot();
       return true;
     }
-    work(product) {
+    work(product, mode = "balanced") {
       return (
-        jobs[product].seconds *
-        (this.state.equipment.includes("roller") ? 0.9 : 1) *
-        (this.state.machines.includes("conveyor") ? 0.9 : 1)
+        (jobs[product].seconds *
+          (this.state.equipment.includes("roller") ? 0.9 : 1) *
+          F.workFactor(this.state.machines.conveyor) *
+          modes[mode].units) /
+        modes[mode].speed
       );
     }
     get speed() {
       return this.lineSpeed(false);
     }
     lineSpeed(rushed, powered = this.state.power === "processing") {
-      return (powered ? 1.25 : 1) * (rushed ? 1.5 : 1);
+      return (
+        (powered ? 1.25 + this.state.machines.regulator * 0.05 : 1) *
+        (rushed ? 1.5 : 1) *
+        (this.factoryCount >= 100 ? 1.2 : 1)
+      );
     }
     duration(job, powered, rushed = job.rush) {
       return job.left / this.lineSpeed(rushed, powered);
     }
-    get queueTime() {
-      return this.state.queue.reduce((sum, j) => sum + this.duration(j), 0);
+    queueTime(i) {
+      return this.state.lines[i].queue.reduce((t, j) => t + this.duration(j), 0);
     }
-    order(product) {
-      const s = this.state;
-      if (
-        !has(jobs, product) ||
-        !this.owns("factory") ||
-        s.queue.length >= 2 ||
-        s.products[product] >= this.room(product) ||
-        !this.transfer(jobs[product].cost)
-      )
+    // Manual and automatic orders use the same quote and capacity accounting.
+    blocked(product, i, mode, auto = false) {
+      if (!has(jobs, product) || !has(modes, mode) || !units(i, this.lineCount - 1))
+        return "Locked line";
+      if (this.factoryCount < F.unlock(product)) return "Requires 30 Factories";
+      if (mode !== "balanced" && this.factoryCount < 25) return "Requires 25 Factories";
+      const line = this.state.lines[i],
+        qty = modes[mode].units;
+      if (line.queue.length >= this.queueLimit) return "Queue full";
+      const planned = this.stock(product) + F.scheduled(this.state, product);
+      if (auto && (!line.rule?.enabled || line.rule.product !== product || line.rule.mode !== mode))
+        return "No matching rule";
+      if (auto && planned + qty > line.rule.target)
+        return planned >= line.rule.target ? "Target reached" : "Batch exceeds target";
+      if (planned + qty > this.capacity) return "Storage full";
+      for (const [k, q] of Object.entries(F.inputCost(product, mode))) {
+        const keep = auto ? this.reserved(k, product) : 0;
+        if (this.stock(k) < q + keep) return F.name(k) + (keep ? " · keep " + keep : " needed");
+      }
+      return "";
+    }
+    order(product, i = 0, mode = "balanced", auto = false) {
+      if (this.blocked(product, i, mode, auto) || !this.transfer(F.inputCost(product, mode)))
         return false;
-      const total = this.work(product);
-      s.queue.push({ product, total, left: total, festival: s.event?.route === "industry" });
+      const s = this.state,
+        total = this.work(product, mode);
+      s.lines[i].queue.push({
+        product,
+        mode,
+        total,
+        left: total,
+        festival: !auto && s.event?.route === "industry",
+      });
       if (s.pin === product) s.pin = null;
       return true;
     }
-    cancelWaiting() {
-      const q = this.state.queue;
-      if (q.length !== 2 || !this.transfer(jobs[q[1].product].cost, true)) return false;
-      q.pop();
+    cancelWaiting(i = 0, expected = this.state.lines[i]?.queue[1]) {
+      const q = this.state.lines[i]?.queue;
+      if (!expected || !q) return false;
+      const pos = q.indexOf(expected);
+      if (pos < 1 || !this.transfer(F.inputCost(expected.product, expected.mode), true))
+        return false;
+      q.splice(pos, 1);
       return true;
+    }
+    configureLine(i, rule) {
+      const s = this.state;
+      if (
+        !units(i, this.lineCount - 1) ||
+        this.factoryCount < 10 ||
+        !F.validRule(rule, s, this.factoryCount)
+      )
+        return false;
+      s.lines[i].rule = structuredClone(rule);
+      this.fillLines();
+      return true;
+    }
+    lineStatus(i) {
+      const { queue, rule } = this.state.lines[i];
+      if (queue.length) return F.name(queue[0].product) + " · processing";
+      if (!rule?.enabled) return rule ? "Paused" : "Manual";
+      return this.blocked(rule.product, i, rule.mode, true) || "Ready";
+    }
+    fillLines() {
+      const s = this.state;
+      const waiting = s.lines
+        .map((l, i) => i)
+        .filter((i) => s.lines[i].rule?.enabled && !s.lines[i].queue.length);
+      if (s.smart) {
+        const ratio = (i) => {
+          const r = s.lines[i].rule;
+          return (this.stock(r.product) + F.scheduled(s, r.product)) / r.target;
+        };
+        waiting.sort((a, b) => ratio(a) - ratio(b));
+      }
+      for (const i of waiting) {
+        const r = s.lines[i].rule;
+        this.order(r.product, i, r.mode, true);
+      }
+    }
+    complete(job) {
+      const s = this.state,
+        k = job.product,
+        amount = modes[job.mode].units;
+      s.products[k] += amount;
+      if (job.rush) this.game.invalidateProductionSnapshot();
+      if (s.machines.recycler) {
+        s.scrap += amount;
+        const cycle = F.cycle(s.machines.recycler);
+        while (s.scrap >= cycle) {
+          s.scrap -= cycle;
+          this.transfer({ [F.primary(k)]: 1 }, true);
+        }
+      }
+      if (this.game.timeState.inactive) {
+        this.finished[k] = (this.finished[k] || 0) + amount;
+        this.finishedOrders++;
+      } else this.report(amount + " " + F.name(k) + " ready");
+      if (job.festival) this.finishEvent("industry");
+    }
+    flushFactoryReport() {
+      if (!this.finishedOrders && !this.state.lines.some((l) => l.rule?.enabled)) return;
+      const entries = Object.entries(this.finished).map(([k, q]) => q + " " + F.name(k));
+      const stops = this.state.lines.flatMap((l, i) =>
+        l.rule?.enabled && !l.queue.length ? ["Line " + (i + 1) + " · " + this.lineStatus(i)] : [],
+      );
+      const upgrades = Object.keys(machines).filter(
+        (k) =>
+          this.state.machines[k] < machines[k].max &&
+          Object.entries(F.upgradeCost(k, this.state.machines[k])).every(
+            ([key, q]) => this.stock(key) >= q,
+          ),
+      ).length;
+      const report = [
+        "Factory · " + this.finishedOrders + " " + (this.finishedOrders === 1 ? "order" : "orders"),
+        entries.join(" · "),
+        ...stops,
+        upgrades ? upgrades + " upgrades available" : "",
+      ]
+        .filter(Boolean)
+        .join("\n");
+      this.lastFactoryReport = report;
+      this.summary.push(report);
+      this.finished = {};
+      this.finishedOrders = 0;
     }
     forge(id) {
       const s = this.state;
@@ -413,7 +521,7 @@
     manages(key) {
       return this.state.enabled && this.state.rules.some((r) => r.goods.includes(key));
     }
-    reserved(key) {
+    reserved(key, producing = null) {
       const s = this.state;
       const goal =
         this.pinnedContract?.requirements[key] ||
@@ -422,7 +530,15 @@
       let keep = 0;
       if (s.enabled)
         for (const r of s.rules) if (r.goods.includes(key)) keep = Math.max(keep, r.keep);
-      return keep + goal;
+      for (const { rule } of s.lines)
+        if (rule?.enabled && Object.hasOwn(rule.keep, key)) {
+          const needed =
+            this.stock(rule.product) + F.scheduled(s, rule.product) + modes[rule.mode].units <=
+            rule.target;
+          const batch = producing || !needed ? 0 : F.inputCost(rule.product, rule.mode)[key];
+          keep = Math.max(keep, rule.keep[key] + batch);
+        }
+      return keep + (producing && s.pin === producing ? 0 : goal);
     }
     available(key) {
       return Math.max(0, Math.floor(this.stock(key) - this.reserved(key)));
@@ -500,7 +616,7 @@
     }
     clearEvent() {
       this.state.event = null;
-      for (const j of this.state.queue) j.festival = false;
+      for (const line of this.state.lines) for (const job of line.queue) job.festival = false;
     }
     finishEvent(route) {
       const s = this.state;
@@ -533,7 +649,12 @@
     boundaries(now, speed, activeSpeed, boundary) {
       const s = this.state;
       if (s.active) boundary(now + s.active.left * 1000);
-      if (s.queue.length && speed > 0) boundary(now + (this.duration(s.queue[0]) * 1000) / speed);
+      if (speed > 0) {
+        for (const line of s.lines) {
+          if (line.queue.length) boundary(now + (this.duration(line.queue[0]) * 1000) / speed);
+          else if (line.rule?.enabled) boundary(now + (s.autoIn * 1000) / speed);
+        }
+      }
       if (activeSpeed > 0) {
         if (s.event) boundary(now + (s.event.left * 1000) / activeSpeed);
         if (s.enabled) boundary(now + (s.dispatchIn * 1000) / activeSpeed);
@@ -541,7 +662,14 @@
     }
     advance(wall, economic, active, extra) {
       const s = this.state;
-      if (!s.active && !s.queue.length && !s.event && !s.cooldown && !s.enabled) return;
+      if (
+        !s.active &&
+        !s.lines.some((l) => l.queue.length || l.rule?.enabled) &&
+        !s.event &&
+        !s.cooldown &&
+        !s.enabled
+      )
+        return;
       const remaining = (value, delta) => (value - delta < 1e-6 ? 0 : value - delta);
       if (s.active) {
         const a = s.active;
@@ -556,17 +684,25 @@
         }
       }
       s.cooldown = remaining(s.cooldown, active);
-      const job = s.queue[0];
-      if (job) {
-        job.left = remaining(job.left, economic * this.lineSpeed(job.rush));
-        if (!job.left) {
-          s.queue.shift();
-          if (job.rush) this.game.invalidateProductionSnapshot();
-          s.products[job.product]++;
-          this.report(job.product + " ready");
-          if (job.festival) this.finishEvent("industry");
+      let refill = false;
+      if (economic > 0 && s.lines.some((l) => l.rule?.enabled && !l.queue.length)) {
+        s.autoIn = remaining(s.autoIn, economic);
+        if (!s.autoIn) {
+          s.autoIn = 30;
+          refill = true;
         }
       }
+      for (const line of s.lines) {
+        const job = line.queue[0];
+        if (!job) continue;
+        job.left = remaining(job.left, economic * this.lineSpeed(job.rush));
+        if (!job.left) {
+          line.queue.shift();
+          this.complete(job);
+          refill = true;
+        }
+      }
+      if (refill) this.fillLines();
       if (s.event) {
         s.event.left = remaining(s.event.left, active);
         if (!s.event.left) {
@@ -581,7 +717,7 @@
       if (s.enabled && active > 0) {
         s.dispatchIn = remaining(s.dispatchIn, active);
         if (!s.dispatchIn) {
-          s.dispatchIn = 60;
+          s.dispatchIn = s.express ? 45 : 60;
           this.dispatch();
         }
       }

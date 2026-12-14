@@ -2444,9 +2444,7 @@ h3::after {
   height: 32px;
 }
 
-.active-mine-effect,
-.active-baker-effect,
-.active-farm-effect {
+.active-panel-image {
   cursor: pointer;
   transition:
     transform 0.3s ease,
@@ -2454,9 +2452,8 @@ h3::after {
   filter: brightness(1.2);
 }
 
-.active-mine-effect:hover,
-.active-baker-effect:hover,
-.active-farm-effect:hover {
+.active-panel-image:is(:hover, :focus-visible) {
+  animation: none;
   transform: scale(1.1);
   filter: brightness(1.4);
 }
@@ -6247,6 +6244,13 @@ img {
   }
 }
 
+.item-img :is(.new-feature-label, .purchase-amount) {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .item-img :is(.pulse-effect, .new-feature-label) { animation: none; }
+  .store-item .item-img img.active-panel-image { transition: none; }
+}
 .new-feature-label {
   position: absolute;
   top: 1px;

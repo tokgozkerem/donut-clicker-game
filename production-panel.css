@@ -285,7 +285,7 @@
 #factory-panel :is(b, strong, h2) {
   color: var(--gold);
 }
-#factory-panel :is(header strong, .fx-row > :last-child, .fx-foot button) {
+#factory-panel :is(header .fx-output, .fx-row > :last-child) {
   margin-left: auto;
 }
 #factory-panel .fx-row > div:last-child {
@@ -322,7 +322,7 @@
   grid-template-columns: 1.14fr 1fr;
 }
 #factory-panel :is(.fx-line section, [data-field="machinery"]) {
-  padding: 16px 19px;
+  padding: 14px 16px;
   min-width: 0;
 }
 #factory-panel .fx-line section + section {
@@ -352,9 +352,65 @@
 #factory-panel progress::-webkit-progress-value {
   background: linear-gradient(#ffdc89, #d8883b);
 }
-#factory-panel .fx-estimate {
-  margin: 10px 0;
-  min-height: 40px;
+#factory-panel .fx-output {
+  text-align: right;
+  display: grid;
+}
+#factory-panel :is(.fx-use, .fx-rush) {
+  padding: 10px 12px;
+  background: #21130f99;
+  border-radius: 9px;
+}
+#factory-panel .fx-rush table {
+  width: 100%;
+  margin: 8px 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  border-collapse: collapse;
+  overflow-wrap: anywhere;
+}
+#factory-panel .fx-rush :is(th, td) {
+  padding: 3px 0;
+  text-align: right;
+  font-weight: 500;
+}
+#factory-panel .fx-rush th:first-child {
+  text-align: left;
+}
+#factory-panel .fx-rush :is(td, th):last-child {
+  color: var(--gold);
+  font-weight: 700;
+}
+#factory-panel .fx-rush tbody tr:first-child td:last-child {
+  color: #ffb79d;
+}
+#factory-panel .fx-rush tbody tr:last-child td:last-child {
+  color: #a4e0af;
+}
+#factory-panel .fx-use {
+  border-left: 3px solid var(--gold);
+}
+#factory-panel .fx-use button {
+  background: none;
+  border: none;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  color: var(--gold);
+  padding: 4px 0 0;
+  font-size: 13px;
+}
+#factory-panel .fx-materials {
+  margin: 10px 0 4px;
+}
+#factory-panel .fx-stock {
+  margin-top: 10px;
+  color: var(--gold);
+}
+#factory-panel [data-field="source"] {
+  flex-shrink: 0;
+}
+#factory-panel .fx-output strong {
+  overflow-wrap: anywhere;
 }
 #factory-panel :is(.fx-next, .fx-machine) {
   border-top: 1px solid var(--edge);
@@ -389,10 +445,12 @@
   border-top: 1px solid var(--edge);
 }
 #factory-panel [role="status"] {
-  min-height: 20px;
-  padding: 0 20px 4px;
+  padding: 4px 16px;
   color: var(--gold);
   font-size: 13px;
+}
+#factory-panel [role="status"]:empty {
+  display: none;
 }
 @media (max-width: 1180px) {
   #footer-container:has(#factory-panel:not(.hidden)) {
@@ -415,4 +473,190 @@
   #factory-panel .fx-machine img {
     display: none;
   }
+}
+#factory-panel header {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  gap: 7px;
+  padding: 7px 12px;
+}
+#factory-panel nav {
+  gap: 4px;
+  flex-wrap: wrap;
+}
+#factory-panel nav button {
+  font-size: 13px;
+  padding: 6px 8px;
+}
+#factory-panel .fx-lines,
+#factory-panel .fx-actions {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+#factory-panel .fx-lines {
+  padding: 8px 14px;
+  background: #281710;
+  border-bottom: 1px solid var(--edge);
+}
+#factory-panel .fx-lines button {
+  flex: 1;
+  padding: 5px 10px;
+  text-align: left;
+  min-width: 105px;
+  background: #392319;
+}
+#factory-panel .fx-lines button[aria-pressed="true"] {
+  background: #684127;
+}
+#factory-panel .fx-lines small {
+  margin-left: 8px;
+  font-size: 12px;
+}
+#factory-panel .fx-settings {
+  padding: 16px 20px;
+}
+#factory-panel .fx-settings p {
+  margin: 7px 0;
+}
+#factory-panel .fx-inputs,
+#factory-panel .fx-warehouse,
+#factory-panel .fx-stages {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin: 12px 0;
+}
+#factory-panel .fx-inputs label {
+  display: grid;
+  gap: 5px;
+  color: var(--gold);
+  font-size: 13px;
+}
+#factory-panel :is(input, select) {
+  min-width: 0;
+  background: #211610;
+  color: #ffeacc;
+  border: 1px solid #865832;
+  border-radius: 6px;
+  padding: 6px;
+  font: inherit;
+  font-size: 13px;
+}
+#factory-panel .fx-actions {
+  margin-top: 14px;
+}
+#factory-panel [data-field="enable"] {
+  background: #326443;
+  border-color: #72a36c;
+}
+#factory-panel :is(.fx-warehouse, .fx-stages) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  font-size: 13px;
+}
+#factory-panel .fx-stages div {
+  padding: 6px;
+  background: #24140e88;
+  border-left: 3px solid #856344;
+  color: #c5ab95;
+}
+#factory-panel .fx-stages .reached {
+  border-left-color: #87c28e;
+  color: #ffeacc;
+}
+#factory-panel .fx-stages b {
+  display: inline-block;
+  width: 34px;
+  text-align: center;
+}
+#factory-panel .fx-warehouse div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-right: 10px;
+}
+#factory-panel .fx-warehouse b {
+  margin-left: auto;
+}
+#factory-panel .fx-pick {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+#factory-panel .fx-pick button {
+  min-width: 66px;
+  font-size: 12px;
+  padding: 4px;
+}
+#factory-panel .fx-pick span {
+  display: block;
+  font-size: 12px;
+  color: inherit;
+}
+#factory-panel .fx-next .fx-row {
+  margin-top: 6px;
+}
+#factory-panel .fx-machine button {
+  flex-shrink: 0;
+}
+#factory-panel .fx-foot {
+  flex-wrap: wrap;
+}
+#factory-panel [data-field="message"]:not(:empty) {
+  position: sticky;
+  bottom: 0;
+  background: #21130f;
+}
+.offline-modal-content {
+  max-height: 90dvh;
+  overflow-y: auto;
+}
+@media (max-width: 1300px) {
+  #factory-panel header {
+    flex-wrap: wrap;
+  }
+  #factory-panel nav {
+    order: 1;
+    width: 100%;
+  }
+}
+@media (max-width: 700px) {
+  #factory-panel :is(.fx-inputs, .fx-warehouse, .fx-stages) {
+    grid-template-columns: 1fr;
+  }
+  #factory-panel header {
+    position: static;
+  }
+  #factory-panel nav button {
+    font-size: 12px;
+    padding: 5px;
+  }
+  #factory-panel header img {
+    display: none;
+  }
+}
+
+#network-return,
+#factory-panel [data-field="report"] {
+  white-space: pre-line;
+  line-height: 1.55;
+  text-align: left;
+  font-size: 13px;
+  padding: 8px 0;
+}
+#factory-panel [data-field="report"] {
+  border-top: 1px solid var(--edge);
+}
+#factory-panel [data-field="report"]::first-line,
+#network-return::first-line {
+  font-weight: 700;
+  color: #fccb72;
+}
+#factory-panel [data-material].short b {
+  color: #ffb79d;
+}
+#factory-panel [data-material].short b::after {
+  content: " short";
+  font-size: 11px;
 }

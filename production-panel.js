@@ -1,5 +1,6 @@
 (() => {
   const { specials, jobs, gear, routes, goods, ingredients, types } = window.DonutNetwork;
+  const F = window.FactoryRules;
   const tabs = {
     specials: ["Specials", "baker"],
     factory: ["Factory", "factory"],
@@ -13,6 +14,8 @@
     milk: "milkGlaze",
     honey: "honeyRush",
     cream: "creamBatch",
+    butter: "butter",
+    royal: "glaze",
     roller: "precisionRoller",
     storage: "coldStorage",
     scanner: "dispatchScanner",
@@ -59,7 +62,7 @@
           heading.innerHTML = ruleHeading(e.target.value, heading.dataset.priority);
         }
         if (this.tab === "specials") {
-          this.selectedTarget = this.value("target");
+          if (e.target.id.startsWith("pn-target-")) this.selectedTarget = e.target.value;
           this.selectedIngredient = this.value("ingredient");
         }
         this.update();
@@ -126,7 +129,7 @@
       );
     }
     target(id) {
-      return specials[id].target || this.value("target");
+      return specials[id].target || this.value("target-" + id);
     }
     cost(id) {
       return specials[id]
@@ -172,12 +175,13 @@
           ? this.selectedTarget
           : this.targets[0];
         cards = Object.entries(specials)
+          .filter(([id]) => !["butter", "royal"].includes(id) || this.net.factoryCount >= 30)
           .map(([id, r]) => {
             let controls = "";
             if (id === "egg")
               controls = `<label>Ingredient <select id="pn-ingredient">${options(ingredients, ingredient)}</select></label>`;
-            if (id === "honey")
-              controls = `<label>Target <select id="pn-target">${options(this.targets, target, names)}</select></label>`;
+            if (!r.target)
+              controls = `<label>Target <select id="pn-target-${id}">${options(this.targets, target, names)}</select></label>`;
             return this.card(
               id,
               r.name,
@@ -204,15 +208,22 @@
           .map((k) => this.cardPower(k, names(k), "+8% donut output"))
           .join("");
         if (this.net.owns("factory"))
-          cards += this.cardPower("processing", "Factory line", "+25% processing speed");
+          cards += this.cardPower(
+            "processing",
+            "Factory line",
+            "+ " + (25 + s.machines.regulator * 5) + "% processing speed",
+          );
         cards += this.cardPower("off", "Disconnect", "Release the line");
       } else if (this.tab === "dispatch") {
         intro =
-          "One shipment per active minute. Rules replace auto-collect for selected goods. Highest reserve plus pinned stock stays. No sale XP, trait refunds or crates.";
+          (s.express
+            ? "One shipment every 45 active seconds."
+            : "One shipment per active minute.") +
+          " Rules replace auto-collect for selected goods. Highest reserve plus pinned stock stays. No sale XP, trait refunds or crates.";
         cards =
           this.rule(0) +
           (s.equipment.includes("scanner") ? this.rule(1) : "") +
-          `<div class="pn-wide"><p id="pn-dispatch"></p>${button("enable", "Save & enable", "", "pn-main")} ${button("pause", "Pause dispatch")}</div>`;
+          `<div class="pn-wide">${button("express", "Express dispatch · 2 Precision Parts")}<p id="pn-dispatch"></p>${button("enable", "Save & enable", "", "pn-main")} ${button("pause", "Pause dispatch")}</div>`;
       } else {
         intro =
           "Festival Order · 10 active minutes. Finish a route for a permanent badge and +60s on your next special. 30 active minutes between wins.";
@@ -365,9 +376,14 @@
                 : "Next step · 1 egg + 1 Baker ingredient, or any special"
               : "Next step · 2 milk for Cream or 6 Copper + 2 Iron for Alloy";
           if (!need && !bakery) {
-            const wait = n.queueTime;
+            const wait = Math.min(...s.lines.slice(0, n.lineCount).map((_, i) => n.queueTime(i)));
             const ready = Object.keys(jobs).filter(
-              (k) => available(k) && (k === "Alloy" ? n.stock(k) - 1 : n.stock(k)) < n.room(k),
+              (k) =>
+                n.factoryCount >= F.unlock(k) &&
+                Object.entries(jobs[k].cost).every(
+                  ([key, qty]) => n.stock(key) >= qty + (key === "Alloy" ? 1 : 0),
+                ) &&
+                n.stock(k) - (k === "Alloy" ? 1 : 0) < n.room(k),
             );
             const best = Math.min(...ready.map((k) => n.work(k)));
             detail += ready.length
@@ -399,8 +415,14 @@
           const current = (s.power || "off") === key;
           const impact =
             key === "processing"
-              ? s.queue.length
-                ? time(n.duration(s.queue[0], true)) + " to finish current job"
+              ? s.lines.some((l) => l.queue.length)
+                ? time(
+                    Math.min(
+                      ...s.lines
+                        .filter((l) => l.queue.length)
+                        .map((l) => n.duration(l.queue[0], true)),
+                    ),
+                  ) + " to next finish"
                 : "Ready for next order"
               : key === "off"
                 ? ""
@@ -417,6 +439,14 @@
         }
       }
       if (this.tab === "dispatch") {
+        const express = this.body.querySelector('[data-action="express"]');
+        this.disable(express, s.express || n.stock("Parts") < 2);
+        text(
+          express,
+          s.express
+            ? "Express installed · 45s"
+            : "Permanent 45s dispatch · Precision Parts " + n.stock("Parts") + "/2",
+        );
         for (const card of this.body.querySelectorAll(".pn-rule")) {
           const mode = card.querySelector("[name=mode]").value;
           text(
@@ -484,11 +514,18 @@
       const actions = {
         bake: () => n.bake(key, this.target(key), this.ingredient),
         pin: () => n.pin(key),
-        order: () => n.order(key),
+        order: () => n.order(key.product, key.line, key.mode),
+        express: () => n.installExpress(),
+        automate: () => n.configureLine(key.line, key.rule),
+        smart: () => {
+          if (n.factoryCount < 75) return false;
+          n.state.smart = !n.state.smart;
+          return true;
+        },
         rush: () => n.rush(key),
         install: () => n.install(key),
         forge: () => n.forge(key),
-        cancelWaiting: () => key === n.state.queue[1] && n.cancelWaiting(),
+        cancelWaiting: () => n.cancelWaiting(key.line, key.job),
         connect: () => n.connect(key === "off" ? null : key),
         enable: () => n.configure(this.readRules(), true),
         pause: () => n.configure(this.state.rules, false),
@@ -500,9 +537,11 @@
         this.refresh();
         return text(
           status,
-          action === "enable"
-            ? "Check goods, quantity and rule type."
-            : "Check requirements and storage. Nothing spent.",
+          action === "automate"
+            ? "Check the target, mode and reserves."
+            : action === "enable"
+              ? "Check goods, quantity and rule type."
+              : "Check requirements and storage. Nothing spent.",
         );
       }
       g.invalidateProductionSnapshot();
@@ -517,6 +556,10 @@
       const messages = {
         bake: "Special activated",
         order: "Order queued",
+        express: "Express dispatch installed",
+        smart: this.state.smart ? "Lowest stock first" : "Line order restored",
+        automate:
+          action === "automate" && key.rule.enabled ? "Automation enabled" : "Automation paused",
         rush: "Rush active for this order only",
         install: "Machine installed permanently",
         forge: "Equipment forged",
@@ -537,9 +580,10 @@
     losses() {
       const s = this.state;
       const loss = [
-        s.products.Cream + " Cream",
-        s.products.Alloy + " Alloy",
-        s.queue.length + " factory orders",
+        ...Object.entries(s.products)
+          .filter(([, q]) => q)
+          .map(([k, q]) => q + " " + F.name(k)),
+        s.lines.reduce((a, l) => a + l.queue.length, 0) + " factory orders",
       ];
       for (const k of [...goods, ...ingredients, ...this.game.oreTypes.map((o) => o.type)]) {
         const qty = quantity(this.net.stock(k));

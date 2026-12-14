@@ -36,6 +36,42 @@ Some of the main technical work in the project includes:
 - Long-session performance optimizations
 - Responsive UI behavior across desktop and mobile
 
+## Version 1.8.0 · Industrial Evolution
+
+Open the Factory image. **Growth** shows the next milestone, warehouse
+and latest offline report. The milestones use the number of Factories
+owned this run.
+
+| Factories | Unlock |
+| --- | --- |
+| 1 / 5 | One processing line with two orders, then four orders per line |
+| 10 | Opt-in stock targets and reserves in Automation |
+| 15 / 50 | Second and third independent lines |
+| 25 | High Speed, Efficiency and Mass Production |
+| 30 | Butter, Reinforced Steel, Precision Parts, Energy Cell and Royal Glaze |
+| 75 | Optional priority by lowest fraction of target in stock or scheduled |
+| 100 | Mega Factory with 20% faster processing |
+
+**Automation** starts a job on an empty line if the complete batch fits
+under its target. All lines count scheduled output. They honor pinned inputs
+and the highest applicable reserve. Idle lines retry every 30 production
+seconds and after completions. Offline processing uses the existing 25%
+base rate and 12-hour cap. Pausing preserves paid orders. Rush and festival
+orders require manual activation. Prestige clears inventory and queues but
+retains machine levels, Express dispatch and paused line settings.
+
+**Production** offers four modes. Balanced uses the listed recipe.
+High Speed spends one extra primary input for 35% more speed. Efficiency
+makes five units for four sets of inputs at 75% speed. Mass Production
+makes three units at 125% speed. The mode and work requirement are fixed
+at order time. Each simultaneous Rush draws from one Factory.
+
+**Machinery** includes six permanent machines. Upgrade the Assembly Robot
+for larger targets, the Recycler for recovered materials and the Regulator
+for a stronger processing power connection. Spend Precision Parts at
+Dispatch for a permanent 45-second interval. Use Butter and Royal Glaze
+for the Baker's Butter Brioche and Royal Ring specials.
+
 ## Version 1.7.0 · Factory
 
 Click an owned Factory image to open its production line. The rest of the
@@ -61,15 +97,18 @@ at the Portal. Dispatch and festival timers pause offline. Specials expire in
 real time. Queued work advances at the existing offline production rate.
 Equipment, the festival badge and paused dispatch preferences survive prestige.
 
-The shared simulation lives in `production-network.js`. Views are in
+The shared simulation lives in `production-network.js`. Factory recipes, upgrade costs, unlocks and save validation live in `factory-rules.js`. Views are in
 `factory-panel.js` and `production-panel.js`.
 The original simulation owns elapsed time, inventory, income and save writes.
-Use a schema-3-aware build when rolling back. Keep a copy of the previous save
+Version 1.8 migrates old queues to line one and owned machines to level one.
+Use a schema-4-aware build when rolling back. Keep a copy of the previous save
 before testing a downgrade.
 
-With Playwright available to Node and Google Chrome installed, run the local
-integration suite with `node scripts/check-production.cjs`. Set `REFERENCE_JS`
-to the absolute path of a 1.5.5 or 1.6.0 script to also exercise migration from that build.
+Run `node scripts/check-factory.cjs` for deterministic simulation checks.
+With Playwright available to Node and Google Chrome installed, run the
+integration suite with `node scripts/check-production.cjs`. Set `REFERENCE_DIR`
+to a directory containing a prior release's HTML, CSS and JavaScript for a
+real save upgrade test. For a 1.5.5 script alone use `REFERENCE_JS` instead.
 The test uses an isolated profile and intercepts requests locally.
 
 ## Version 1.5.5
