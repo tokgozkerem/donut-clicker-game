@@ -1,5 +1,5 @@
 (() => {
-  const { specials, jobs, gear, routes, goods, ingredients, types, cap } = window.DonutNetwork;
+  const { specials, jobs, gear, routes, goods, ingredients, types } = window.DonutNetwork;
   const tabs = {
     specials: ["Specials", "baker"],
     factory: ["Factory", "factory"],
@@ -13,8 +13,6 @@
     milk: "milkGlaze",
     honey: "honeyRush",
     cream: "creamBatch",
-    Cream: "cream",
-    Alloy: "alloy",
     roller: "precisionRoller",
     storage: "coldStorage",
     scanner: "dispatchScanner",
@@ -50,24 +48,7 @@
       this.nav = this.dialog.querySelector("nav");
       this.body = this.dialog.querySelector(".production-body");
       this.status = this.dialog.querySelector("footer");
-      this.launch = document.getElementById("network-open");
-      this.launch.onclick = () => {
-        if (this.net.pinnedContract) {
-          this.game.openPanel("farm");
-          document.querySelector('.farm-tab[data-tab="contracts"]').click();
-          return;
-        }
-        this.open(
-          this.goalTab() ||
-            (this.state.event || this.state.refund
-              ? "portal"
-              : this.state.active
-                ? "specials"
-                : this.state.queue.length
-                  ? "factory"
-                  : this.tab),
-        );
-      };
+      this.factory = new window.FactoryPanel(this);
       this.dialog.onclick = (e) => {
         const b = e.target.closest("button");
         if (b) this.act(b.dataset.action, b.dataset.key, e.detail);
@@ -106,46 +87,23 @@
     get targets() {
       return Object.keys(this.game.items).filter((k) => k !== "cursor" && this.net.owns(k));
     }
-    goalTab() {
-      const pin = this.state.pin;
-      return !pin ? null : specials[pin] ? "specials" : gear[pin] ? "workshop" : "factory";
-    }
     unlocked(tab) {
       return this.net.owns(tabs[tab][1]) && (tab !== "specials" || this.net.owns("farm"));
     }
-    statusLabel() {
-      const s = this.state;
-      if (s.pin) return this.goalLabel(s.pin);
-      if (s.event) return "Festival " + time(s.event.left);
-      if (s.active) return name(s.active.id) + " " + time(s.active.left);
-      if (s.queue.length) return s.queue[0].product + " " + time(s.queue[0].left / this.net.speed);
-      if (s.refund) return "Claim deposit";
-      return s.extension ? "+60s ready" : "";
-    }
     refresh() {
-      const visible =
-        Boolean(this.net.pinnedContract) || Object.keys(tabs).some((t) => this.unlocked(t));
-      if (this.launch.hidden !== !visible) this.launch.hidden = !visible;
-      if (!visible) return;
-      const info = this.statusLabel();
-      text(this.launch, info ? "Production · " + info : "Production");
+      this.factory.refresh();
       if (this.dialog.open) this.update();
-    }
-    goalLabel(id) {
-      const contract = this.net.pinnedContract;
-      const cost = contract?.requirements || this.cost(id);
-      const need = Object.entries(cost).find(([k, n]) => this.net.stock(k) < n);
-      return (
-        (contract ? "Contract" : name(id)) +
-        (need
-          ? " · " + need[0] + " " + Math.floor(this.net.stock(need[0])) + "/" + need[1]
-          : " · Ready")
-      );
     }
     open(tab) {
       if (!tabs[tab]) tab = Object.keys(tabs).find((t) => this.unlocked(t));
       if (!tab) return;
       this.game._hideItemInfo?.();
+      if (tab === "factory" && this.unlocked(tab)) {
+        this.dialog.close();
+        document.querySelector(".book-modal").classList.remove("show");
+        this.game.openPanel("factory");
+        return;
+      }
       this.tab = tab;
       this.nav.innerHTML = Object.entries(tabs)
         .map(([k, [label]]) => button("tab", label, k))
@@ -231,24 +189,6 @@
           })
           .join("");
         cards += `<div class="pn-wide">${button("source", "Visit Farm", "farm")} ${button("source", "Visit Baker", "baker")} ${button("tab", "Process Cream", "factory")}</div>`;
-      } else if (this.tab === "factory") {
-        intro =
-          "One line, one waiting slot. Inputs are paid up front. Only waiting orders can be cancelled.";
-        cards = Object.keys(jobs)
-          .map((id) =>
-            this.card(
-              id,
-              id,
-              id === "Cream"
-                ? "For Cream Batch or a festival."
-                : "For permanent equipment or a festival.",
-              "order",
-              "Queue order",
-            ),
-          )
-          .join("");
-        cards += `<article class="pn-wide"><h3>Production line</h3><p id="pn-queue"></p>${button("cancelWaiting", "Cancel waiting order")}</article>
-          <div class="pn-wide">${button("source", "Visit Farm", "farm")} ${button("source", "Visit Mine", "mine")} ${button("tab", "Workshop", "workshop")}</div>`;
       } else if (this.tab === "workshop") {
         intro =
           "Permanent equipment. Each tool works again when its building returns after prestige.";
@@ -408,17 +348,6 @@
             detail +=
               " · Next Baker draw in " +
               time((g.bakerProductionInterval - g.timeState.bakerProgress) / 1000);
-        } else if (jobs[id]) {
-          const full = n.stock(id) >= n.room(id);
-          ok &&= !full && s.queue.length < 2;
-          detail = `${s.products[id]}/${cap} stored · ${time(n.work(id) / n.speed)}${full ? " · Full" : s.queue.length === 2 ? " · Queue full" : ""}`;
-          if (
-            id === "Cream" &&
-            n.stock("milk") >= 2 &&
-            s.pin !== id &&
-            n.stock("milk") - 2 < n.reserved("milk")
-          )
-            detail += " · Uses reserved milk";
         } else if (gear[id]) {
           ok &&= !s.equipment.includes(id);
           detail = s.equipment.includes(id) ? "Owned" : "Kept after prestige";
@@ -436,13 +365,13 @@
                 : "Next step · 1 egg + 1 Baker ingredient, or any special"
               : "Next step · 2 milk for Cream or 6 Copper + 2 Iron for Alloy";
           if (!need && !bakery) {
-            const wait = s.queue.reduce((sum, j) => sum + j.left, 0);
+            const wait = n.queueTime;
             const ready = Object.keys(jobs).filter(
               (k) => available(k) && (k === "Alloy" ? n.stock(k) - 1 : n.stock(k)) < n.room(k),
             );
             const best = Math.min(...ready.map((k) => n.work(k)));
             detail += ready.length
-              ? " · Earliest finish " + time((wait + best) / n.speed)
+              ? " · Earliest finish " + time(wait + best / n.speed)
               : " · Prepare inputs and output space first";
           }
           if (!need && bakery && !s.active) {
@@ -463,22 +392,6 @@
         this.disable(card.querySelector(".pn-main"), !ok);
       }
 
-      if (this.tab === "factory") {
-        text(
-          this.field("queue"),
-          s.queue
-            .map(
-              (j, i) =>
-                (i ? "Waiting · " : "Processing · ") +
-                j.product +
-                " " +
-                time(j.left / n.speed) +
-                (j.festival ? " · Festival" : ""),
-            )
-            .join("   /   ") || "Idle",
-        );
-        this.disable(this.body.querySelector("[data-action=cancelWaiting]"), s.queue.length < 2);
-      }
       if (this.tab === "power") {
         const wait = (s.switchAt - g.getGameTime()) / 1000;
         for (const card of this.body.querySelectorAll("[data-power]")) {
@@ -487,7 +400,7 @@
           const impact =
             key === "processing"
               ? s.queue.length
-                ? time(s.queue[0].left / 1.25) + " to finish current job"
+                ? time(n.duration(s.queue[0], true)) + " to finish current job"
                 : "Ready for next order"
               : key === "off"
                 ? ""
@@ -541,18 +454,23 @@
     disable(node, value) {
       if (node.disabled !== value) node.disabled = value;
     }
-    act(action, key, clicks) {
+    act(action, key, clicks, status = this.status) {
       const g = this.game,
         n = this.net;
       if (action === "close") return this.dialog.close();
       if (action === "tab") {
+        if (key === "factory") {
+          if (this.tab === "specials") this.factory.selected = "Cream";
+          if (this.tab === "workshop") this.factory.selected = "Alloy";
+          return this.open(key);
+        }
         this.tab = key;
         this.render();
         this.body.scrollTop = 0;
         return;
       }
       if (action === "source") {
-        if (!n.owns(key)) return text(this.status, "Buy " + g.items[key].name + " first.");
+        if (!n.owns(key)) return text(status, "Buy " + g.items[key].name + " first.");
         this.dialog.close();
         document.querySelector(".book-modal").classList.remove("show");
         g.openPanel(key);
@@ -561,14 +479,16 @@
       }
       if (clicks > 1) return;
       if (g.saveWritesBlocked || !g.canWriteSave())
-        return text(this.status, "Saving unavailable. Use the original game tab.");
+        return text(status, "Saving unavailable. Use the original game tab.");
       g.settleBeforeMutation();
       const actions = {
         bake: () => n.bake(key, this.target(key), this.ingredient),
         pin: () => n.pin(key),
         order: () => n.order(key),
+        rush: () => n.rush(key),
+        install: () => n.install(key),
         forge: () => n.forge(key),
-        cancelWaiting: () => n.cancelWaiting(),
+        cancelWaiting: () => key === n.state.queue[1] && n.cancelWaiting(),
         connect: () => n.connect(key === "off" ? null : key),
         enable: () => n.configure(this.readRules(), true),
         pause: () => n.configure(this.state.rules, false),
@@ -577,9 +497,9 @@
         claimRefund: () => n.claimRefund(),
       };
       if (!actions[action]()) {
-        this.update();
+        this.refresh();
         return text(
-          this.status,
+          status,
           action === "enable"
             ? "Check goods, quantity and rule type."
             : "Check requirements and storage. Nothing spent.",
@@ -597,6 +517,8 @@
       const messages = {
         bake: "Special activated",
         order: "Order queued",
+        rush: "Rush active for this order only",
+        install: "Machine installed permanently",
         forge: "Equipment forged",
         pin: this.state.pin ? "Goal pinned" : "Goal removed",
         cancelWaiting: "Waiting order refunded",
@@ -608,7 +530,7 @@
         claimRefund: "Deposit returned",
       };
       text(
-        this.status,
+        status,
         saved ? messages[action] : "Applied in memory only. Save failed. Keep this tab open.",
       );
     }

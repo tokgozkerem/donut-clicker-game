@@ -36,10 +36,22 @@ Some of the main technical work in the project includes:
 - Long-session performance optimizations
 - Responsive UI behavior across desktop and mobile
 
-## Version 1.6.0 · Production
+## Version 1.7.0 · Factory
 
-Open **Production** in the store after acquiring a Baker and a Farm, or an
-eligible building. Specials consume real farm stock and Baker ingredients.
+Click an owned Factory image to open its production line. The rest of the
+store row still buys buildings. Orders spend inputs immediately. Cancel a
+waiting order to refund its inputs if there is room. Rush speeds up the
+current order by 50% at the cost of half of one Factory’s donut output
+until completion. The next order starts at normal speed.
+
+In Machinery, spend processed goods on permanent improvements. Industrial
+Conveyor cuts new orders' work by 10%, Storage Racks add five slots per
+product, and Precision Drive reduces the Rush cost to 30% of one Factory.
+
+## Production tools
+
+Use the Baker recipe book, Mine workshop or the Logistic Center, Power Plant
+and Portal images to access their tools. Specials consume real farm stock and Baker ingredients.
 Process Cream and Alloy at the Factory, then use Alloy at the Mine Workshop.
 Dispatch is opt-in. It replaces 80% auto-collect for the goods covered by
 enabled rules. Pin a recipe, order or contract to protect its stock.
@@ -49,14 +61,15 @@ at the Portal. Dispatch and festival timers pause offline. Specials expire in
 real time. Queued work advances at the existing offline production rate.
 Equipment, the festival badge and paused dispatch preferences survive prestige.
 
-The domain and panel are in `production-network.js` and `production-panel.js`.
+The shared simulation lives in `production-network.js`. Views are in
+`factory-panel.js` and `production-panel.js`.
 The original simulation owns elapsed time, inventory, income and save writes.
-Use a schema-2-aware build when rolling back. Keep a copy of the previous save
+Use a schema-3-aware build when rolling back. Keep a copy of the previous save
 before testing a downgrade.
 
 With Playwright available to Node and Google Chrome installed, run the local
 integration suite with `node scripts/check-production.cjs`. Set `REFERENCE_JS`
-to the absolute path of a 1.5.5 script to also exercise migration from that build.
+to the absolute path of a 1.5.5 or 1.6.0 script to also exercise migration from that build.
 The test uses an isolated profile and intercepts requests locally.
 
 ## Version 1.5.5

@@ -84,14 +84,34 @@ const root = path.resolve(__dirname, "..");
     if (process.env.REFERENCE_JS) await context.unroute("**/script.js*");
     await reload();
     assert.equal(await p.evaluate(() => _game.totalPerSecond), before);
-    await click("#network-open");
+    await click('.store-item[data-item="portal"] .item-img img');
     await tab("specials");
     await checkIcons("eggGlaze", "milkGlaze", "honeyRush", "creamBatch");
     await p.evaluate(() => {
       const g = _game;
       const snapshot = g.decodeSave(localStorage.getItem("gameState"));
       const n = g.network;
+      const legacy = structuredClone(snapshot);
+      legacy.saveVersion = 2;
+      legacy.network = structuredClone(n.state);
+      delete legacy.network.machines;
+      legacy.network.queue = [{ product: "Cream", left: 25, festival: false }];
+      const migrated = g.decodeSave(g.encryptSave(legacy));
+      if (migrated?.network.queue[0].left !== 25 || migrated.network.machines.length)
+        throw Error("v2 queue");
       for (const change of [
+        (s) => {
+          s.machines = ["drive", "drive"];
+        },
+        (s) => {
+          s.queue = [{ product: "Cream", left: 10, total: 5, festival: false }];
+        },
+        (s) => {
+          s.queue = [
+            { product: "Cream", left: 10, festival: false },
+            { product: "Cream", left: 10, rush: true, festival: false },
+          ];
+        },
         (s) => {
           s.active = { id: "egg", target: "portal", extra: 0, left: 1 };
         },
@@ -116,7 +136,7 @@ const root = path.resolve(__dirname, "..");
         },
       ]) {
         const bad = structuredClone(snapshot);
-        bad.saveVersion = 2;
+        bad.saveVersion = 3;
         bad.network = structuredClone(n.state);
         change(bad.network);
         if (g.decodeSave(g.encryptSave(bad))) throw Error("unsafe network state");
@@ -136,10 +156,41 @@ const root = path.resolve(__dirname, "..");
     if (process.env.PREVIEW) await p.screenshot({ path: process.env.PREVIEW });
     await click('[data-action="bake"][data-key="egg"]');
     assert.equal(await p.evaluate(() => _game.network.state.active.id), "egg");
+    await p.keyboard.press("Escape");
+    const factory = '.store-item[data-item="factory"] .item-img img';
+    const fx = (key) => click('#factory-panel [data-field="' + key + '"]');
+    await click(factory);
+    assert.equal(await p.locator("#network-open").count(), 0);
+    assert.equal(await p.evaluate(() => _game.items.factory.count), 1);
+    await fx("visit");
     await tab("factory");
-    await checkIcons("cream", "alloy");
-    await click('[data-action="order"][data-key="Cream"]');
-    await click('[data-action="order"][data-key="Alloy"]');
+    assert.equal(await p.locator("#production-panel").isVisible(), false);
+    await fx("source");
+    assert.equal(await p.locator("#mine-panel").isVisible(), true);
+    await p.locator(factory).press("Enter");
+    assert.equal(await p.locator("#factory-panel").isVisible(), true);
+    assert.equal(await p.evaluate(() => _game.items.factory.count), 1);
+    await click('[data-product="Cream"]');
+    await fx("order");
+    await click('[data-product="Alloy"]');
+    assert.equal(await p.locator("[data-material=milk]").isVisible(), false);
+    assert.equal(
+      await p.locator("#factory-panel img:visible").evaluateAll(async (nodes) => {
+        await Promise.all(nodes.map((img) => img.decode()));
+        return nodes.every((img) => img.naturalWidth > 0);
+      }),
+      true,
+    );
+    if (process.env.FACTORY_PREVIEW) await p.screenshot({ path: process.env.FACTORY_PREVIEW });
+    await p.setViewportSize({ width: 390, height: 844 });
+    assert.equal(
+      await p.locator("#factory-panel").evaluate((el) => el.scrollWidth <= el.clientWidth),
+      true,
+    );
+    await p.setViewportSize({ width: 1440, height: 900 });
+    await fx("order");
+    await fx("cancel");
+    await fx("order");
     await reload();
     await p.evaluate(() => {
       const g = _game,
@@ -151,7 +202,7 @@ const root = path.resolve(__dirname, "..");
       }
       const pass = (seconds) => g.settleTime(g.timeState.settledAt, seconds);
       check(
-        g.decodeSave(localStorage.getItem("gameStateBackup")).saveVersion === 2,
+        g.decodeSave(localStorage.getItem("gameStateBackup")).saveVersion === 3,
         "previous snapshot upgrade",
       );
       check(s.queue.length === 2 && n.stock("milk") === 10 && n.stock("egg") === 0.25, "reload");
@@ -188,7 +239,7 @@ const root = path.resolve(__dirname, "..");
       check(Math.abs(b.effectiveCPS / b.standardOutput - 1.28) < 1e-8, "additive");
       check(g.saveGame(), "network save");
       const data = g.decodeSave(localStorage.getItem("gameState"));
-      check(data.saveVersion === 2 && data.network.active.id === "cream", "schema");
+      check(data.saveVersion === 3 && data.network.active.id === "cream", "schema");
       data.network.products.Alloy = -1;
       check(!g.decodeSave(g.encryptSave(data)), "bad stock");
       check(n.pin("Cream"), "pin");
@@ -204,8 +255,8 @@ const root = path.resolve(__dirname, "..");
       check(g.saveGame(), "save settings");
     });
     await reload();
-    await click("#network-open");
-    for (const k of ["factory", "workshop", "dispatch", "power", "portal"]) {
+    await click('.store-item[data-item="portal"] .item-img img');
+    for (const k of ["workshop", "dispatch", "power", "portal"]) {
       await tab(k);
       if (k === "workshop") await checkIcons("precisionRoller", "coldStorage", "dispatchScanner");
       if (k === "power") await checkIcons("energyCore", "processingBoost");
@@ -290,6 +341,71 @@ const root = path.resolve(__dirname, "..");
         "one contract only",
       );
       check(n.configure([sale], true), "restore rule");
+      s.products.Alloy = 6;
+      s.products.Cream = 5;
+      g.ores.Copper.count = 30;
+      g.ores.Iron.count = 10;
+      check(n.order("Alloy") && n.order("Alloy"), "rush fixture");
+      g.networkUI.refresh();
+    });
+    await click(factory);
+    await fx("rush");
+    await p.evaluate(() => {
+      const g = _game,
+        n = g.network;
+      if (!n.state.queue[0]?.rush) throw Error("rush action");
+      const data = g.decodeSave(localStorage.getItem("gameState"));
+      if (!data.network.queue[0].rush) throw Error("rush persistence");
+    });
+    await reload();
+    await p.evaluate(() => {
+      const g = _game,
+        n = g.network,
+        s = n.state;
+      const check = (v, k) => {
+        if (!v) throw Error(k);
+      };
+      const job = s.queue[0];
+      check(job.rush && !n.rush(job) && !n.rush(s.queue[1]), "rush lock and reload");
+      const b = g.getProductionBreakdown().buildings.factory;
+      const remaining = n.duration(job);
+      g.timeState.inactive = true;
+      g.timeState.inactiveElapsed = 0;
+      g.settleTime(g.timeState.settledAt, (remaining + 5) / g.OFFLINE_EFFICIENCY);
+      g.timeState.inactive = false;
+      check(
+        s.queue.length === 1 && !s.queue[0].rush && Math.abs(s.queue[0].left - 103) < 0.001,
+        "offline rush boundary",
+      );
+      check(!n.rush(job), "stale rush");
+      check(
+        Math.abs(g.getProductionBreakdown().buildings.factory.effectiveCPS / b.effectiveCPS - 2) <
+          1e-6,
+        "factory restored",
+      );
+    });
+    await click(factory);
+    await click('#factory-panel [data-view="machinery"]');
+    assert.equal(await p.locator("#factory-panel .fx-line").isVisible(), false);
+    if (process.env.FACTORY_PREVIEW)
+      await p.screenshot({ path: process.env.FACTORY_PREVIEW + ".machines.png" });
+    for (const id of ["conveyor", "racks", "drive"]) await click('[data-install="' + id + '"]');
+    await p.keyboard.press("Escape");
+    assert.equal(
+      await p.locator("#factory-panel").evaluate((el) => el.classList.contains("hidden")),
+      true,
+    );
+    await p.evaluate(() => {
+      const g = _game,
+        n = g.network;
+      const check = (v, k) => {
+        if (!v) throw Error(k);
+      };
+      check(
+        n.capacity === 15 && n.rushShare === 0.3 && n.work("Alloy") === 97.2 && !n.install("drive"),
+        "machine effects",
+      );
+      check(n.stock("Cream") === 0 && n.stock("Alloy") === 1, "install cost");
       check(g.saveGame(), "pre prestige");
       g.totalDonutsEarned = g.nextPrestigeThreshold;
       g.performPrestige();
@@ -299,6 +415,7 @@ const root = path.resolve(__dirname, "..");
       await p.evaluate(() => {
         const s = _game.network.state;
         return [
+          s.machines,
           s.badge,
           s.equipment,
           s.rules.length,
@@ -310,7 +427,18 @@ const root = path.resolve(__dirname, "..");
           s.products.Cream,
         ];
       }),
-      [true, ["roller", "storage", "scanner"], 1, false, null, false, null, 0, 0],
+      [
+        ["conveyor", "racks", "drive"],
+        true,
+        ["roller", "storage", "scanner"],
+        1,
+        false,
+        null,
+        false,
+        null,
+        0,
+        0,
+      ],
     );
     await p.evaluate(() => {
       const g = _game,
@@ -346,7 +474,7 @@ const root = path.resolve(__dirname, "..");
       g.timeState.inactiveElapsed = 0;
       check(g.saveGame(), "long session save");
       const data = g.decodeSave(localStorage.getItem("gameState"));
-      data.saveVersion = 3;
+      data.saveVersion = 4;
       localStorage.setItem("gameState", g.encryptSave(data));
     });
     await reload();

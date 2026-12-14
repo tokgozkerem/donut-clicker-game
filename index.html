@@ -85,8 +85,8 @@
     />
 
     <!-- CSS -->
-    <link rel="stylesheet" href="styles.css?v=1.6.0" />
-    <link rel="stylesheet" href="production-panel.css?v=1.6.0" />
+    <link rel="stylesheet" href="styles.css?v=1.7.0" />
+    <link rel="stylesheet" href="production-panel.css?v=1.7.0" />
     <link rel="stylesheet" href="store-visibility.css?v=1.4.4" />
 
     <!-- Icons / Preload -->
@@ -389,10 +389,10 @@
           <section id="updates-section">
             <h3>Updates</h3>
             <div class="update big-update">
-              <h4 class="big-update-title">Version 1.6.0 · Production</h4>
+              <h4 class="big-update-title">Version 1.7.0 · Factory</h4>
               <ul class="big-update-text">
-                <li>Open Production in the Store to bake specials, process goods and forge permanent equipment.</li>
-                <li>Reserve stock for deliveries, route power and start a Festival Order at the Portal.</li>
+                <li>Click your Factory image to process goods, rush an order or install permanent machines.</li>
+                <li>Use the Baker recipe book, Mine workshop or building images for other production tools.</li>
               </ul>
             </div>
             <div class="update big-update">
@@ -722,6 +722,7 @@
         </div>
       </div>
       <div id="footer-container">
+        <section id="factory-panel" class="footer-panel hidden" aria-label="Factory"></section>
         <!-- Baker Panel -->
         <div id="baker-panel" class="footer-panel hidden">
           <span id="close-baker-panel" class="close-btn">&times;</span>
@@ -1249,9 +1250,7 @@
               (adsbygoogle = window.adsbygoogle || []).push({});
             </script>
           </div>
-          <div id="store-title" class="title">Store
-            <button type="button" id="network-open" hidden>Production</button>
-          </div>
+          <div id="store-title" class="title">Store</div>
           <div id="upgrade-container">
             <div id="upgrade-list">
               <!-- Burada upgrade'ler görünecek -->
@@ -1744,8 +1743,9 @@
     </div>
 
     <script defer src="game-content.js?v=1.5.5"></script>
-    <script defer src="production-network.js?v=1.6.0"></script>
-    <script defer src="production-panel.js?v=1.6.0"></script>
-    <script defer src="script.js?v=1.6.0"></script>
+    <script defer src="production-network.js?v=1.7.0"></script>
+    <script defer src="factory-panel.js?v=1.7.0"></script>
+    <script defer src="production-panel.js?v=1.7.0"></script>
+    <script defer src="script.js?v=1.7.0"></script>
   </body>
 </html>

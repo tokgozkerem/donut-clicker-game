@@ -185,8 +185,8 @@
 
   class Game {
     constructor() {
-      this.currentVersion = "1.6.0";
-      this.saveVersion = 2;
+      this.currentVersion = "1.7.0";
+      this.saveVersion = 3;
       this.network = new window.DonutNetwork.ProductionNetwork(this);
       this.productionStateVersion = 0;
       this.productionSnapshotContext = null;
@@ -1889,10 +1889,13 @@
         const standardRate = baseRate * upgradeMultiplier * (1 + recipeBonus);
         const special = active?.target === key ? window.DonutNetwork.specials[active.id].bonus : 0;
         const energy = power === key ? 0.08 : 0;
-        const localRate = standardRate * (1 + special + energy);
+        // Rush diverts part of one unit, without repricing markets or base click rewards.
+        const share = key === "factory" && count && this.network.state.queue[0]?.rush
+          ? 1 - this.network.rushShare / count : 1;
+        const localRate = standardRate * (1 + special + energy) * share;
         const standardOutput = count === 0 ? 0 : count * (standardRate * boostedMultiplier);
         standardCPS += standardOutput;
-        if (special) specialCPS = standardOutput * special;
+        if (special) specialCPS = standardOutput * special * share;
         const boostedRate = localRate === 0 ? 0 : localRate * boostedMultiplier;
         // Donut Cursor's explicit flat exception is never boosted, even by prestige.
         const flatRate = key === "cursor" ? dynamicClickBonus : 0;
@@ -1905,7 +1908,7 @@
           recipeBonus,
           special,
           energy,
-          standardOutput,
+          standardOutput: standardOutput * share,
           localRate,
           boostedRate,
           flatRate,
@@ -6863,6 +6866,8 @@
           this.updateOreList();
           this.updateMarketDisplay();
           this.updatePurchaseLimitBadge();
+        } else if (type === "factory") {
+          this.networkUI.factory.show();
         } else if (type === "baker") {
           this.updateIngredientList();
           this.setupRecipeBook();
@@ -8435,9 +8440,10 @@
           const backup = this.readStorage("gameStateBackup");
           if (!backup.ok) return false;
           // A v1 client falls back to the backup on an unknown primary.
-          // Preserve the previous snapshot, but seal both slots at v2 together.
-          const fallback = previous.saveVersion === 1
-            ? this.encryptSave({ ...previous, saveVersion: 2, network: window.DonutNetwork.ProductionNetwork.initialState() })
+          // Preserve the previous snapshot, but seal both slots at the current version together.
+          const fallback = [1, 2].includes(previous.saveVersion)
+            ? this.encryptSave({ ...previous, saveVersion: this.saveVersion,
+                network: previous.saveVersion === 2 ? previous.network : window.DonutNetwork.ProductionNetwork.initialState() })
             : primary.value;
           if (fallback !== primary.value && !this.decodeSave(fallback)) return false;
           if (backup.value !== fallback && !this.writeStorage("gameStateBackup", fallback)) {
@@ -8513,7 +8519,7 @@
       this.saveWritesBlocked = false;
       this._questStateLoading = true;
       try {
-        if (gameState.saveVersion === 2) this.network.state = gameState.network;
+        if (gameState.saveVersion >= 2) this.network.state = gameState.network;
         // --- Verileri Giydirme (Merging) ---
 
         // Items yükle
@@ -9024,6 +9030,12 @@
         // Verify the historical checksum BEFORE targeted load-only repairs.
         // Strict candidate/backup validation never repairs an invalid stored slot.
         if (!this.hasSafeSaveKeys(data)) return null;
+        // Old jobs have no initial work total. Keep their remaining work as saved.
+        if (data?.saveVersion === 2 && data.network && typeof data.network === "object") {
+          data.network.machines = [];
+          if (Array.isArray(data.network.queue) &&
+              data.network.queue.some(j => j?.rush !== undefined || j?.total !== undefined)) return null;
+        }
         if (recoverMineState) data = this.recoverMineSaveData(data);
         if (recoverBakerState) data = this.recoverBakerSaveData(data);
         return this.isValidSaveData(data) ? data : null;
@@ -9083,7 +9095,7 @@
         return false;
       if (
         data.saveVersion !== undefined &&
-        ![0, 1, this.saveVersion].includes(data.saveVersion)
+        ![0, 1, 2, this.saveVersion].includes(data.saveVersion)
       )
         return false;
 
@@ -9368,7 +9380,7 @@
         })
       )
         return false;
-      if (data.saveVersion === 2) {
+      if (data.saveVersion >= 2) {
         if (!window.DonutNetwork.ProductionNetwork.valid(data.network, data.items, this.items)) return false;
         const pin = data.network.pin;
         if (pin?.startsWith("contract_") && !data.farmState?.contracts?.board?.some(c => c?.id === pin))

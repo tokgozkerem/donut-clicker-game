@@ -54,6 +54,23 @@
       effect: "A second dispatch rule. One shipment per minute.",
     },
   };
+  const machines = {
+    conveyor: {
+      name: "Industrial Conveyor",
+      cost: { Alloy: 2 },
+      effect: "New orders require 10% less work.",
+    },
+    racks: {
+      name: "Storage Racks",
+      cost: { Alloy: 1, Cream: 2 },
+      effect: "+5 storage each for Cream and Alloy.",
+    },
+    drive: {
+      name: "Precision Drive",
+      cost: { Alloy: 3, Cream: 3 },
+      effect: "Rush uses 30% of one Factory instead of 50%.",
+    },
+  };
   const routes = {
     bakery: { cost: { Cream: 1, honey: 2 }, task: "Activate a new special." },
     industry: { cost: { Alloy: 1 }, task: "Order and finish a new factory job." },
@@ -61,7 +78,7 @@
   const goods = ["egg", "milk", "honey", "wool", "truffle"];
   const ingredients = ["Dough", "Sugar", "Chocolate"];
   const types = ["rush", "standard", "longhaul"];
-  const cap = 10;
+  const capacity = (s) => (s.machines.includes("racks") ? 15 : 10);
   const contractId = (id) => typeof id === "string" && /^contract_\d+(?:\.\d+)?_\d+$/.test(id);
   const has = (table, key) => typeof key === "string" && Object.hasOwn(table, key);
   const object = (v) => !!v && typeof v === "object" && !Array.isArray(v);
@@ -84,6 +101,7 @@
 
   function fresh(previous) {
     return {
+      machines: previous?.machines ?? [],
       equipment: previous?.equipment ?? [],
       badge: previous?.badge ?? false,
       rules: previous?.rules ?? [],
@@ -125,12 +143,16 @@
         has(buildings, k) && has(items, k) && items[k].count > 0 && k !== "cursor";
       if (
         !object(s) ||
+        !Array.isArray(s.machines) ||
+        !s.machines.every((k) => has(machines, k)) ||
+        new Set(s.machines).size !== s.machines.length ||
         !Array.isArray(s.equipment) ||
         !s.equipment.every((k) => has(gear, k)) ||
         new Set(s.equipment).size !== s.equipment.length ||
         typeof s.badge !== "boolean" ||
         typeof s.enabled !== "boolean" ||
-        !within(s.dispatchIn, 60) || !s.dispatchIn ||
+        !within(s.dispatchIn, 60) ||
+        !s.dispatchIn ||
         !Array.isArray(s.rules) ||
         s.rules.length > (s.equipment.includes("scanner") ? 2 : 1) ||
         !s.rules.every(validRule) ||
@@ -140,16 +162,19 @@
         !Array.isArray(s.queue) ||
         s.queue.length > 2 ||
         !s.queue.every(
-          (j) =>
+          (j, i) =>
             object(j) &&
             has(jobs, j.product) &&
             j.left > 0 &&
             within(j.left, jobs[j.product].seconds) &&
+            (j.total === undefined ||
+              (within(j.total, jobs[j.product].seconds) && j.total >= j.left)) &&
+            (j.rush === undefined || (i === 0 && j.rush === true)) &&
             typeof j.festival === "boolean" &&
             (!j.festival || s.event?.route === "industry"),
         ) ||
         !Object.keys(jobs).every((k) =>
-          units(s.products[k], cap - s.queue.filter((j) => j.product === k).length),
+          units(s.products[k], capacity(s) - s.queue.filter((j) => j.product === k).length),
         ) ||
         (s.queue.length && !owned("factory")) ||
         !within(s.switchAt, Number.MAX_SAFE_INTEGER) ||
@@ -173,7 +198,9 @@
             !within(s.event.left, 600) ||
             !s.event.left ||
             !owned("portal") ||
-            (s.event.route === "industry" ? !owned("factory") : !owned("baker") || !owned("farm")) ||
+            (s.event.route === "industry"
+              ? !owned("factory")
+              : !owned("baker") || !owned("farm")) ||
             s.refund ||
             s.cooldown ||
             s.extension))
@@ -211,7 +238,8 @@
     }
     room(key) {
       if (goods.includes(key)) return this.game.getEffectiveStorageCap(key);
-      if (has(jobs, key)) return cap - this.state.queue.filter((j) => j.product === key).length;
+      if (has(jobs, key))
+        return capacity(this.state) - this.state.queue.filter((j) => j.product === key).length;
       return Number.MAX_SAFE_INTEGER;
     }
     transfer(cost, returning = false) {
@@ -261,11 +289,54 @@
       return true;
     }
 
+    install(id) {
+      const s = this.state;
+      if (
+        !has(machines, id) ||
+        !this.owns("factory") ||
+        s.machines.includes(id) ||
+        !this.transfer(machines[id].cost)
+      )
+        return false;
+      s.machines.push(id);
+      return true;
+    }
+    get capacity() {
+      return capacity(this.state);
+    }
+    get rushShare() {
+      return this.state.machines.includes("drive") ? 0.3 : 0.5;
+    }
+    rush(expected) {
+      if (
+        !expected ||
+        expected !== this.state.queue[0] ||
+        expected.rush ||
+        expected.left / this.speed < 3
+      )
+        return false;
+      expected.rush = true;
+      this.game.invalidateProductionSnapshot();
+      return true;
+    }
     work(product) {
-      return jobs[product].seconds * (this.state.equipment.includes("roller") ? 0.9 : 1);
+      return (
+        jobs[product].seconds *
+        (this.state.equipment.includes("roller") ? 0.9 : 1) *
+        (this.state.machines.includes("conveyor") ? 0.9 : 1)
+      );
     }
     get speed() {
-      return this.state.power === "processing" ? 1.25 : 1;
+      return this.lineSpeed(false);
+    }
+    lineSpeed(rushed, powered = this.state.power === "processing") {
+      return (powered ? 1.25 : 1) * (rushed ? 1.5 : 1);
+    }
+    duration(job, powered, rushed = job.rush) {
+      return job.left / this.lineSpeed(rushed, powered);
+    }
+    get queueTime() {
+      return this.state.queue.reduce((sum, j) => sum + this.duration(j), 0);
     }
     order(product) {
       const s = this.state;
@@ -277,7 +348,8 @@
         !this.transfer(jobs[product].cost)
       )
         return false;
-      s.queue.push({ product, left: this.work(product), festival: s.event?.route === "industry" });
+      const total = this.work(product);
+      s.queue.push({ product, total, left: total, festival: s.event?.route === "industry" });
       if (s.pin === product) s.pin = null;
       return true;
     }
@@ -461,8 +533,7 @@
     boundaries(now, speed, activeSpeed, boundary) {
       const s = this.state;
       if (s.active) boundary(now + s.active.left * 1000);
-      if (s.queue.length && speed > 0)
-        boundary(now + (s.queue[0].left * 1000) / (speed * this.speed));
+      if (s.queue.length && speed > 0) boundary(now + (this.duration(s.queue[0]) * 1000) / speed);
       if (activeSpeed > 0) {
         if (s.event) boundary(now + (s.event.left * 1000) / activeSpeed);
         if (s.enabled) boundary(now + (s.dispatchIn * 1000) / activeSpeed);
@@ -487,9 +558,10 @@
       s.cooldown = remaining(s.cooldown, active);
       const job = s.queue[0];
       if (job) {
-        job.left = remaining(job.left, economic * this.speed);
+        job.left = remaining(job.left, economic * this.lineSpeed(job.rush));
         if (!job.left) {
           s.queue.shift();
+          if (job.rush) this.game.invalidateProductionSnapshot();
           s.products[job.product]++;
           this.report(job.product + " ready");
           if (job.festival) this.finishEvent("industry");
@@ -524,6 +596,6 @@
     goods,
     ingredients,
     types,
-    cap,
+    machines,
   };
 })();
