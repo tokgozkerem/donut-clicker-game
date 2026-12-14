@@ -2238,9 +2238,7 @@
       }
       if (feed > cps && this.donutCount > 0)
         boundary(now + (this.donutCount / ((feed - cps) * speed)) * 1000);
-      const star = this.getActiveFarmTraitEffect("contract_star");
-      const contractSpeed =
-        1 + (fs.mastery.level >= 11 ? 0.05 : 0) + (star?.contractSpeed || 0);
+      const contractSpeed = this.getContractSpeed();
       for (const contract of fs.contracts.active)
         boundary(
           now +
@@ -2870,10 +2868,9 @@
       );
     }
 
-    getFeedCostPerSecond(type) {
+    getFeedCostPerSecond(type, plan = this.farmState.feedPlans[type] || "standard") {
       const def = this.farmAnimalDefs[type];
       const fs = this.farmState;
-      const plan = fs.feedPlans[type] || "standard";
       if (plan === "standard") return 0;
       const animals = fs.animals.filter((a) => a.type === type);
       if (animals.length === 0) return 0;
@@ -3255,6 +3252,11 @@
       return true;
     }
 
+    getContractSpeed() {
+      const star = this.getActiveFarmTraitEffect("contract_star");
+      return 1 + (this.farmState.mastery.level >= 11 ? 0.05 : 0) + (star?.contractSpeed || 0);
+    }
+
     tickActiveContracts(deltaSeconds) {
       const fs = this.farmState;
       if (!fs.contracts || !Array.isArray(fs.contracts.active)) return;
@@ -3266,11 +3268,7 @@
           typeof contract.duration !== "number"
         )
           continue;
-        contract.elapsed += deltaSeconds;
-        // Contract speed bonus from mastery
-        if (fs.mastery.level >= 11) contract.elapsed += deltaSeconds * 0.05;
-        const star = this.getActiveFarmTraitEffect("contract_star");
-        if (star) contract.elapsed += deltaSeconds * star.contractSpeed;
+        contract.elapsed += deltaSeconds * this.getContractSpeed();
         if (contract.elapsed >= contract.duration - 1e-7) {
           contract.elapsed = Math.max(contract.elapsed, contract.duration);
           toComplete.push(contract);
@@ -4279,12 +4277,6 @@
     // --- Tooltip descriptions ---
     getFarmTooltip(key) {
       const tips = {
-        // Feed plans
-        feedStandard: "Standard Feed: Free. Normal production speed (1x).",
-        feedRation:
-          "Ration Feed: 0.7x production, 25% shorter post-breeding cooldown (stacks multiplicatively with Sturdy). Cost scales with your income (~0.08% CpS per type). Efficient trait reduces cost.",
-        feedPremium:
-          "Premium Feed: 1.4x production + 5% rare breed chance. Cost scales with your income (~0.35% CpS per type). Efficient trait reduces cost.",
         // Buffs
         PROD: "Production Buff: Increases all farm animal production speed.",
         COST: "Cost Buff: Reduces building purchase costs.",
@@ -4385,6 +4377,28 @@
       grid.dataset.rosterSignature = signature;
     }
 
+    feedPriceLabel(type, plan) {
+      if (plan === "standard") return "Free";
+      const cost = this.getFeedCostPerSecond(type, plan);
+      const amount = cost < 1 ? String(Number(cost.toPrecision(2))).replace(".", ",") : this.formatNumber(cost, "perSecond");
+      return amount + " donuts/s";
+    }
+
+    renderFeedPlans(type, fc) {
+      const current = this.farmState.feedPlans[type] || "standard";
+      const option = (plan, name, effect) => `
+        <button class="farm-feed-btn" aria-pressed="${current === plan}"
+          onclick="window._game.setFeedPlan('${type}','${plan}')">
+          <strong>${name}</strong><span>${effect}</span>
+          <span data-feed-cost="${plan}">${this.feedPriceLabel(type, plan)}</span>
+        </button>`;
+      return `<div class="farm-feed-select" role="group" aria-label="${this.farmAnimalDefs[type].name} feed" title="">
+        ${option("standard", "Standard feed", "Normal output")}
+        ${fc >= 15 ? option("ration", "Ration", "−30% output · 25% shorter breeding cooldown") : ""}
+        ${fc >= 40 ? option("premium", "Premium", "+40% output · +5% rare chance on mutations") : ""}
+      </div>`;
+    }
+
     _fullRenderBarnTab(grid, storageSection) {
       const fc = this.getFarmCount();
       const fs = this.farmState;
@@ -4417,17 +4431,6 @@
                 60
               ).toFixed(1)
             : "0";
-
-        const plan = fs.feedPlans[type] || "standard";
-        let feedCostStr = "";
-        if (plan !== "standard" && owned.length > 0) {
-          const costPerSec = this.getFeedCostPerSecond(type);
-          const cpsPct =
-            this.totalPerSecond > 0
-              ? ((costPerSec / this.totalPerSecond) * 100).toFixed(2)
-              : "0";
-          feedCostStr = `<span class="farm-feed-cost" data-feed-cost="${type}">-${this.formatNumber(Math.ceil(costPerSec))}/s <span class="farm-feed-pct">(${cpsPct}%)</span></span>`;
-        }
 
         animalHtml += `
           <div class="farm-type-block" data-type="${type}">
@@ -4462,19 +4465,8 @@
                 <button class="farm-btn farm-btn-buy" data-buy="${type}" onclick="window._game.buyAnimal('${type}')" ${!unlocked || !canAfford || owned.length >= 20 ? "disabled" : ""}>
                   <img src="img/donutMoney.webp" class="donut-money-icon" /> ${this.formatNumber(cost)}
                 </button>
-                ${
-                  unlocked && owned.length > 0
-                    ? `
-                  <div class="farm-feed-select">
-                    <button class="farm-feed-btn ${plan === "standard" ? "active" : ""}" onclick="window._game.setFeedPlan('${type}','standard')" title="Free. Normal 1x production.">Std</button>
-                    ${fc >= 15 ? `<button class="farm-feed-btn ${plan === "ration" ? "active" : ""}" onclick="window._game.setFeedPlan('${type}','ration')" title="${this.getFarmTooltip("feedRation")}">Ration</button>` : ""}
-                    ${fc >= 40 ? `<button class="farm-feed-btn ${plan === "premium" ? "active" : ""}" onclick="window._game.setFeedPlan('${type}','premium')" title="2% cost, 1.4x prod, +5% rare breed">Prem</button>` : ""}
-                  </div>
-                  ${feedCostStr}
-                `
-                    : ""
-                }
               </div>
+              ${unlocked && owned.length ? this.renderFeedPlans(type, fc) : ""}
             </div>
             ${isExpanded ? this.renderAnimalRoster(type, owned) : ""}
           </div>
@@ -4526,16 +4518,9 @@
           if (textNode) textNode.textContent = " " + this.formatNumber(cost);
         }
 
-        // Update feed cost (scales with CpS so must refresh every tick)
-        const plan = fs.feedPlans[type] || "standard";
-        const feedCostEl = grid.querySelector(`[data-feed-cost="${type}"]`);
-        if (feedCostEl && plan !== "standard" && owned.length > 0) {
-          const costPerSec = this.getFeedCostPerSecond(type);
-          const cpsPct =
-            this.totalPerSecond > 0
-              ? ((costPerSec / this.totalPerSecond) * 100).toFixed(2)
-              : "0";
-          feedCostEl.innerHTML = `-${this.formatNumber(Math.ceil(costPerSec))}/s <span class="farm-feed-pct">(${cpsPct}%)</span>`;
+        for (const price of grid.querySelectorAll(`[data-animal="${type}"] [data-feed-cost]`)) {
+          const label = this.feedPriceLabel(type, price.dataset.feedCost);
+          if (price.textContent !== label) price.textContent = label;
         }
 
         // Update cooldown tags in roster (lightweight, no re-render)
@@ -4702,15 +4687,66 @@
           600000 - (this.getGameTime() - fs.contracts.lastRefresh),
         );
         refreshTimer.textContent =
-          "Refresh: " + Math.ceil(remaining / 1000) + "s";
+          this.getFarmCount() < 5 ? "" : "Refresh: " + (this.formatDuration(Math.ceil(remaining / 1000)) || "0s");
       }
 
-      // Board
+      // Keep button focus and hover stable while timers and inventory change.
+      const offers = fs.contracts.board;
+      const speed = this.getContractSpeed();
+      const signature = JSON.stringify([this.getFarmCount() >= 5, speed, offers.map(c => c?.id)]);
+      if (board.dataset.signature !== signature) {
+        this.renderContractBoard(board, offers, speed);
+        board.dataset.signature = signature;
+      }
+      const full = fs.contracts.active.length >= 2;
+      for (const card of board.children) {
+        if (!card.hasAttribute("data-offer")) continue;
+        const contract = offers[card.dataset.offer];
+        let enough = true;
+        for (const item of card.querySelectorAll("[data-good]")) {
+          const good = item.dataset.good;
+          const have = Math.floor(fs.storage[good] || 0);
+          const need = contract.requirements[good];
+          const label = `${good}: ${have}/${need}`;
+          if (item.textContent !== label) item.textContent = label;
+          item.classList.toggle("missing", have < need);
+          if (have < need) enough = false;
+        }
+        const accept = card.querySelector(".farm-btn-buy");
+        accept.disabled = full || !enough;
+        const action = full ? "Slots full" : enough ? "Accept" : "Need goods";
+        if (accept.textContent !== action) accept.textContent = action;
+        const pin = card.querySelector(".contract-pin");
+        const label = this.network.state.pin === contract.id ? "Unpin" : "Pin stock";
+        if (pin.textContent !== label) pin.textContent = label;
+      }
+
+      const active = fs.contracts.active;
+      if (activeList) {
+        const key = JSON.stringify(active.map(c => [c.id, c.elapsed >= c.duration]));
+        if (activeList.dataset.signature !== key) {
+          this.renderActiveContracts(activeList, active);
+          activeList.dataset.signature = key;
+        }
+        active.forEach((contract, index) => {
+          const card = activeList.children[index];
+          const remaining = Math.ceil((contract.duration - contract.elapsed) / speed);
+          const timer = card.querySelector(".contract-time");
+          const label = remaining > 0 ? this.formatDuration(remaining) : "READY!";
+          if (timer.textContent !== label) timer.textContent = label;
+          card.querySelector(".farm-progress-bar").style.width =
+            Math.min(100, contract.elapsed / contract.duration * 100) + "%";
+        });
+      }
+      if (activeCount) activeCount.textContent = active.length + " / 2";
+    }
+
+    renderContractBoard(board, offers, speed) {
       let boardHtml = "";
-      for (const [index,contract] of fs.contracts.board.entries()) {
+      for (const [index, contract] of offers.entries()) {
         if (!contract) continue;
         boardHtml += `
-          <div class="contract-card ${contract.type}" title="${this.getFarmTooltip("contract" + contract.type.charAt(0).toUpperCase() + contract.type.slice(1))}">
+          <div data-offer="${index}" class="contract-card ${contract.type}" title="${this.getFarmTooltip("contract" + contract.type.charAt(0).toUpperCase() + contract.type.slice(1))}">
             <div class="contract-header">
               <span class="contract-type-label">${contract.type === "rush" ? "Rush" : contract.type === "standard" ? "Standard" : "Long Haul"}</span>
               <span class="contract-title">${contract.title}</span>
@@ -4734,8 +4770,8 @@
                 .join("")}
             </div>
             <div class="contract-requirements">
-              ${Object.entries(contract.requirements)
-                .map(([good, qty]) => `<span>${good}: ${qty}</span>`)
+              ${Object.keys(contract.requirements)
+                .map(good => `<span data-good="${escapeHTML(good)}"></span>`)
                 .join("")}
             </div>
             <div class="contract-reward">
@@ -4744,56 +4780,47 @@
             </div>
             <div class="contract-actions">
               <button class="farm-btn farm-btn-buy" onclick="window._game.acceptContract('${contract.id}')">Accept</button>
-              <button class="farm-btn" onclick="window._game.network.pinContract(${index})">${this.network.state.pin === contract.id ? "Unpin" : "Pin stock"}</button>
+              <button class="farm-btn contract-pin" onclick="window._game.network.pinContract(${index})"></button>
+              <span>${this.formatDuration(Math.ceil(contract.duration / speed))}</span>
             </div>
           </div>
         `;
       }
       board.innerHTML =
         boardHtml ||
-        '<div style="color:rgba(255,234,182,0.3);font-size:0.72rem;text-align:center;padding:20px;">No contracts available yet</div>';
+        `<div style="color:#ffeab6;font-size:0.72rem;text-align:center;padding:20px;">${this.getFarmCount() < 5 ? "Contracts unlock at 5 farms" : "No offers left. Wait for refresh or reroll."}</div>`;
+    }
 
-      // Active contracts
-      if (activeList) {
-        let activeHtml = "";
-        for (const contract of fs.contracts.active) {
-          const pct = Math.min(
-            100,
-            (contract.elapsed / contract.duration) * 100,
-          );
-          const isReady = contract.elapsed >= contract.duration;
-          const remaining = Math.max(0, contract.duration - contract.elapsed);
-          const mins = Math.floor(remaining / 60);
-          const secs = Math.ceil(remaining % 60);
-          activeHtml += `
-            <div class="contract-active-card ${isReady ? "contract-ready" : ""}">
-              <div class="contract-header">
-                <span class="contract-title">${contract.title}</span>
-                <span style="margin-left:auto;font-size:0.62rem;color:${isReady ? "#81c784" : "rgba(255,234,182,0.45)"}">${isReady ? "READY!" : mins + "m " + secs + "s"}</span>
-              </div>
-              <div class="contract-reward" style="font-size:0.62rem;">
-                <img src="img/donutMoney.webp" class="donut-money-icon" style="width:12px;height:12px;" /> ${this.formatNumber(contract.reward.donuts)}
-                ${contract.reward.buff ? `<span class="farm-buff-preview" title="${this.getFarmTooltip("buff_" + contract.reward.buff.category)}">${"+" + contract.reward.buff.category}</span>` : ""}
-              </div>
-              <div class="contract-active-progress">
-                <div class="farm-progress"><div class="farm-progress-bar ${isReady ? "bar-ready" : ""}" style="width:${pct}%"></div></div>
-              </div>
-              <div class="contract-active-actions">
-                ${
-                  isReady
-                    ? `<button class="farm-btn farm-btn-buy farm-btn-deliver" onclick="window._game.deliverContract('${contract.id}')">Deliver!</button>`
-                    : `<button class="farm-btn farm-btn-small farm-btn-cancel" onclick="window._game.cancelContract('${contract.id}')" title="Cancel (80% goods returned)">Cancel</button>`
-                }
-              </div>
+    renderActiveContracts(activeList, active) {
+      let activeHtml = "";
+      for (const contract of active) {
+        const isReady = contract.elapsed >= contract.duration;
+        activeHtml += `
+          <div class="contract-active-card ${isReady ? "contract-ready" : ""}">
+            <div class="contract-header">
+              <span class="contract-title">${contract.title}</span>
+              <span class="contract-time"></span>
             </div>
-          `;
-        }
-        activeList.innerHTML =
-          activeHtml ||
-          '<div style="color:rgba(255,234,182,0.3);font-size:0.68rem;text-align:center;">No active contracts</div>';
+            <div class="contract-reward" style="font-size:0.62rem;">
+              <img src="img/donutMoney.webp" class="donut-money-icon" style="width:12px;height:12px;" /> ${this.formatNumber(contract.reward.donuts)}
+              ${contract.reward.buff ? `<span class="farm-buff-preview" title="${this.getFarmTooltip("buff_" + contract.reward.buff.category)}">${"+" + contract.reward.buff.category}</span>` : ""}
+            </div>
+            <div class="contract-active-progress">
+              <div class="farm-progress"><div class="farm-progress-bar ${isReady ? "bar-ready" : ""}"></div></div>
+            </div>
+            <div class="contract-active-actions">
+              ${
+                isReady
+                  ? `<button class="farm-btn farm-btn-buy farm-btn-deliver" onclick="window._game.deliverContract('${contract.id}')">Deliver!</button>`
+                  : `<button class="farm-btn farm-btn-small farm-btn-cancel" onclick="window._game.cancelContract('${contract.id}')" title="Cancel (80% goods returned)">Cancel</button>`
+              }
+            </div>
+          </div>
+        `;
       }
-      if (activeCount)
-        activeCount.textContent = fs.contracts.active.length + " / 2";
+      activeList.innerHTML =
+        activeHtml ||
+        '<div style="color:rgba(255,234,182,0.3);font-size:0.68rem;text-align:center;">No active contracts</div>';
     }
 
     getTraitDescription(tdef) {
@@ -5270,6 +5297,7 @@
 
     setFeedPlan(animalType, plan) {
       this.settleBeforeMutation();
+      if (this.farmState.feedPlans[animalType] === plan) return;
       this.farmState.feedPlans[animalType] = plan;
       this._forceBarnFullRender();
       this.updateDisplay(!this._settlingTime);

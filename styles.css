@@ -2831,19 +2831,6 @@ h3::after {
   border-color: rgba(252, 203, 114, 0.25);
 }
 
-/* Feed cost display */
-.farm-feed-cost {
-  font-size: 0.58rem;
-  color: #e57373;
-  font-weight: 600;
-  text-align: right;
-  margin-top: 1px;
-}
-.farm-feed-pct {
-  color: rgba(229, 115, 115, 0.55);
-  font-weight: 400;
-}
-
 /* Individual animal roster */
 .farm-roster {
   display: flex;
@@ -3103,30 +3090,58 @@ h3::after {
 
 /* Feed plan selector */
 .farm-feed-select {
-  display: flex;
-  gap: 3px;
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 4px;
 }
 
 .farm-feed-btn {
-  padding: 2px 6px;
-  font-size: 0.58rem;
-  border-radius: 4px;
-  background: rgba(255, 234, 182, 0.06);
-  border: 1px solid rgba(255, 234, 182, 0.1);
-  color: rgba(255, 234, 182, 0.4);
+  display: grid;
+  grid-template-columns: 6.2em 1fr auto;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 7px;
+  font: inherit;
+  font-size: 0.68rem;
+  text-align: left;
+  border-radius: 6px;
+  background: rgba(255, 234, 182, 0.04);
+  border: 1px solid rgba(255, 234, 182, 0.14);
+  color: #ffeab6;
   cursor: pointer;
-  font-family: "Playpen Sans", cursive;
-  transition: all 0.15s ease;
 }
 
-.farm-feed-btn.active {
-  background: rgba(252, 203, 114, 0.15);
-  border-color: rgba(252, 203, 114, 0.3);
+.farm-feed-btn strong::before {
+  content: "○ ";
+}
+
+.farm-feed-btn[aria-pressed="true"] strong::before {
+  content: "● ";
+}
+
+.farm-feed-btn[aria-pressed="true"] {
+  background: rgba(252, 203, 114, 0.12);
+  border-color: #fccb72;
   color: #fccb72;
 }
 
 .farm-feed-btn:hover {
-  color: #ffeab6;
+  border-color: #ffeab6;
+}
+
+.farm-animal-grid {
+  container-type: inline-size;
+}
+
+@container (max-width: 430px) {
+  .farm-feed-btn {
+    grid-template-columns: 1fr auto;
+    row-gap: 2px;
+  }
+  .farm-feed-btn span:first-of-type {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
 }
 
 /* Breeding */
@@ -3343,6 +3358,21 @@ h3::after {
 .contract-affix.focused {
   background: rgba(255, 234, 182, 0.1);
   color: rgba(255, 234, 182, 0.6);
+}
+
+.contract-header, .contract-requirements, .contract-actions {
+  flex-wrap: wrap;
+}
+
+.contract-time, .contract-actions > span {
+  margin-left: auto;
+  align-self: center;
+  color: #ffeab6;
+  font-size: 0.7rem;
+}
+
+.contract-requirements span.missing {
+  color: #ffaba9;
 }
 
 .contract-requirements {

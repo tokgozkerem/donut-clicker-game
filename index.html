@@ -85,7 +85,7 @@
     />
 
     <!-- CSS -->
-    <link rel="stylesheet" href="styles.css?v=1.8.0" />
+    <link rel="stylesheet" href="styles.css?v=1.8.0.1" />
     <link rel="stylesheet" href="production-panel.css?v=1.8.0" />
     <link rel="stylesheet" href="store-visibility.css?v=1.4.4" />
 
@@ -929,20 +929,17 @@
                 <div class="farm-guide-section">
                   <h4>Barn</h4>
                   <p>
-                    Buy and manage animals. Each animal produces goods
-                    automatically over time. Use <b>Feed Plans</b> to adjust
-                    production speed vs cost:
+                    Choose feed for each animal type. Paid feed costs donuts
+                    while animals produce. Prices depend on herd size, animal
+                    value and income. Efficient traits lower the cost.
+                    If you run out of donuts, feed switches back to Standard.
                   </p>
                   <ul>
-                    <li><b>Standard</b> — Free, normal speed (1x)</li>
-                    <li>
-                      <b>Ration</b> — Costs 0.5%/cycle, slower (0.7x), 25% shorter
-                      cooldown after breeding completes (stacks with Sturdy)
-                    </li>
-                    <li>
-                      <b>Premium</b> — Costs 2%/cycle, faster (1.4x) and better
-                      trait chance
-                    </li>
+                    <li><b>Standard</b> — Free, normal output.</li>
+                    <li><b>Ration</b> (15 farms) — 30% less output, 25% shorter
+                      cooldown after breeding.</li>
+                    <li><b>Premium</b> (40 farms) — 40% more output. Mutations
+                      gain 5 percentage points of rare trait chance.</li>
                   </ul>
                 </div>
                 <div class="farm-guide-section">
@@ -964,8 +961,9 @@
                 <div class="farm-guide-section">
                   <h4>Contracts</h4>
                   <p>
-                    Accept contracts to deliver goods for donut rewards. Three
-                    types:
+                    Each offer shows stock / required goods. Accepting spends
+                    the goods immediately. Rewards arrive automatically when
+                    the timer ends. Cancelling returns 80% of the goods.
                   </p>
                   <ul>
                     <li><b>Rush</b> — 3-5 min, small reward</li>
@@ -1747,6 +1745,6 @@
     <script defer src="production-network.js?v=1.8.0"></script>
     <script defer src="factory-panel.js?v=1.8.0"></script>
     <script defer src="production-panel.js?v=1.8.0"></script>
-    <script defer src="script.js?v=1.8.0"></script>
+    <script defer src="script.js?v=1.8.0.1"></script>
   </body>
 </html>
