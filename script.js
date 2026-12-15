@@ -6603,6 +6603,7 @@
       const panel = document.getElementById(`${type}-panel`);
       if (panel) {
         // Footer container'ı göster
+        this.footerContainer.dataset.panel = type;
         this.footerContainer.style.display = "block";
         this.footerContainer.classList.remove("hidden");
         this.footerContainer.classList.add("visible");

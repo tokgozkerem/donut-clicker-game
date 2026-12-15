@@ -52,12 +52,29 @@ const root = path.resolve(__dirname, "..");
     };
     await checkInventory();
     await page.waitForTimeout(600);
-    for(const [width,height] of [[1430,707],[1366,850],[1025,768],[820,1180],[390,844],[320,568]]) {
+    for(const [width,height] of [[1430,707],[1430,550],[1920,1080],[1366,850],[1025,768],[820,1180],[390,844],[320,568]]) {
       await page.setViewportSize({width,height});
       if (width > 1024) {
-        const panel = await page.locator("#footer-container").boundingBox();
-        assert(Math.abs(panel.width - width * 0.56) < 1);
-        assert(Math.abs(panel.x - width * 0.22) < 1);
+        const [left, panel, right, guides] = await Promise.all(
+          ["#section-left","#footer-container","#section-right","#guides-button"]
+            .map(selector => page.locator(selector).boundingBox()));
+        assert.equal(panel.x, left.x + left.width);
+        assert.equal(panel.x + panel.width, right.x);
+        const overlap = guides.y + guides.height - panel.y;
+        if (height === 550) assert(overlap > 0);
+        if (overlap > 0) {
+          assert(await page.evaluate(([x,y]) =>
+            !!document.elementFromPoint(x,y)?.closest("#footer-container"),
+            [guides.x + guides.width / 2, guides.y + guides.height - 4]));
+        }
+        if (height === 707) {
+          await page.click("#close-mine-panel");
+          const closing = await page.locator("#footer-container").boundingBox();
+          assert.equal(closing.x, panel.x);
+          assert.equal(closing.width, panel.width);
+          await page.evaluate(() => _game.openPanel("mine"));
+          await page.waitForTimeout(500);
+        }
       }
       if(process.env.MINE_SCREENSHOTS)
         await page.screenshot({path:process.env.MINE_SCREENSHOTS + "/mine-"+width+".png"});

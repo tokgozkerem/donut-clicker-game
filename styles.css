@@ -1,3 +1,8 @@
+:root {
+  --options-width: 300px;
+  --store-width: 315px;
+}
+
 html,
 body {
   margin: 0;
@@ -123,8 +128,8 @@ body {
 .donut-container {
   position: absolute;
   top: 165px;
-  left: 300px;
-  right: 315px;
+  left: var(--options-width);
+  right: var(--store-width);
   height: 85%;
   text-align: center;
 }
@@ -146,8 +151,7 @@ body {
   background: #ffeab628;
   border-left: 10px solid #ffeab6;
   z-index: 25;
-  width: 315px;
-  max-width: 315px;
+  width: var(--store-width);
   min-width: 100px;
   box-sizing: border-box;
 }
@@ -205,8 +209,7 @@ body {
   background: #ffeab628;
   border-right: 10px solid #ffeab6;
   z-index: 25;
-  width: 300px;
-  max-width: 315px;
+  width: var(--options-width);
   min-width: 100px;
   box-sizing: border-box;
 }
@@ -214,7 +217,7 @@ body {
 #header-container {
   position: absolute;
   top: 0;
-  left: 300px;
+  left: var(--options-width);
   right: 300px;
   text-align: center;
   border-bottom: 10px solid #ffeab6;
@@ -268,7 +271,7 @@ body {
   margin-left: 30px;
   gap: 10px;
   left: 0;
-  z-index: 2600; /* Guides menüsünün her zaman üstte kalması için */
+  z-index: 220;
 }
 .header-title {
   flex: 2; /* Başlık daha geniş bir alan kaplayacak */
@@ -2111,7 +2114,17 @@ h3::after {
    #ffeab6 cream, #2c1810 dark brown
    ======================================== */
 
-#footer-container:has(#mine-panel:not(.hidden)) {
+/* Keep the same bounds until the slide-out finishes. */
+@media (min-width: 1025px) {
+  #footer-container[data-panel="mine"] {
+    left: var(--options-width);
+    right: var(--store-width);
+    width: auto;
+  }
+}
+#footer-container[data-panel="mine"] {
+  z-index: 2000;
+  container-type: inline-size;
   max-height: 92vh;
   max-height: 92dvh;
   background: linear-gradient(160deg, #46291afc, #2c1810fc 65%);
@@ -2269,7 +2282,7 @@ h3::after {
     pointer-events: none;
   }
 }
-@media (max-width:570px) {
+@container (max-width:570px) {
   #mine-panel {padding:8px; font-size:.8rem; gap:4px}
   .mine-head,.mine-kind,.mine-actions {gap:5px}
   #mine-panel .mine-head strong {font-size:.9rem}
