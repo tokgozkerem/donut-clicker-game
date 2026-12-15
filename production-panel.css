@@ -234,18 +234,21 @@
 
 /* Factory is a bottom sheet like the Mine and Baker. */
 #factory-panel {
-  --gold: #ffce81;
-  --edge: #ffda9433;
+  --gold: #fccb72;
+  --edge: #ffeab626;
+  --cream: #ffeab6;
+  --well: #27140ec2;
   flex-direction: column;
   text-align: left;
-  background: linear-gradient(130deg, #43291d, #2c1913 70%);
-  color: #ffeacc;
-  font:
-    500 14px/1.45 "Playpen Sans",
-    system-ui,
-    sans-serif;
-  max-height: 80dvh;
+  background: linear-gradient(140deg, #553124, #321b13 75%);
+  color: var(--cream);
+  font: 500 14px/1.4 "Playpen Sans", system-ui, sans-serif;
+  max-height: 84dvh;
   overflow-y: auto;
+  scrollbar-color: #9c6846 #301b13;
+}
+#factory-panel > * {
+  flex: none;
 }
 #factory-panel [hidden] {
   display: none !important;
@@ -256,9 +259,26 @@
   gap: 10px;
 }
 #factory-panel header {
-  padding: 8px 16px;
-  background: #513222;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #392016;
+  padding: 8px 14px;
   border-bottom: 1px solid var(--edge);
+}
+#factory-panel nav {
+  gap: 2px;
+}
+#factory-panel nav button {
+  background: transparent;
+  border-color: transparent;
+  padding: 7px;
+  font-size: 13px;
+}
+#factory-panel nav button[aria-pressed="true"] {
+  background: #fccb721c;
+  border-color: transparent;
+  color: var(--gold);
 }
 #factory-panel :is(h2, h3, h4, p) {
   margin: 0;
@@ -268,15 +288,15 @@
   display: none;
 }
 #factory-panel :is(h2, h4) {
-  font:
-    bold 23px Georgia,
-    serif;
+  font: 700 21px/1.35 "Playpen Sans", system-ui;
 }
 #factory-panel h3 {
-  font: 700 12px system-ui;
-  letter-spacing: 1.6px;
-  color: var(--gold);
-  text-transform: uppercase;
+  font: 700 16px/1.4 "Playpen Sans", system-ui;
+  color: var(--cream);
+}
+#factory-panel :focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
 }
 #factory-panel :is(p, small, span) {
   font-size: 13px;
@@ -317,40 +337,107 @@
 #factory-panel [data-field="close"] {
   font: 23px/1 system-ui;
 }
+#footer-container:has(#factory-panel:not(.hidden)) {
+  width: min(940px, 96vw);
+  left: 50%;
+  translate: -50%;
+  padding: 0;
+}
 #factory-panel .fx-line {
   display: grid;
-  grid-template-columns: 1.14fr 1fr;
+  grid-template-columns: 1.24fr 1fr;
+  gap: 10px;
+  padding: 0 12px 12px;
 }
-#factory-panel :is(.fx-line section, [data-field="machinery"]) {
-  padding: 14px 16px;
+#factory-panel :is(.fx-line section, [data-field="machinery"], .fx-settings) {
+  padding: 14px;
   min-width: 0;
+  border-radius: 15px;
+  background: #301a12aa;
+  border: 1px solid var(--edge);
 }
-#factory-panel .fx-line section + section {
-  background: #24140e70;
-  border-left: 1px solid var(--edge);
+#factory-panel :is([data-field="machinery"], .fx-settings) {
+  margin: 12px;
+}
+#factory-panel .fx-line .fx-station {
+  background: radial-gradient(ellipse at top, #99553240, transparent 70%), var(--well);
 }
 #factory-panel .fx-job {
-  min-height: 64px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0;
+}
+#factory-panel .fx-dial {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 96px;
+  height: 96px;
+  border-radius: 50%;
+  background: conic-gradient(var(--gold) var(--done, 0%), #24120b 0);
+  box-shadow: 0 0 0 1px var(--edge);
+}
+#factory-panel .fx-dial progress {
+  position: absolute;
+  opacity: 0;
+  width: 100%;
+}
+#factory-panel .fx-dial img {
+  background: #48291b;
+  border-radius: 50%;
+  padding: 5px;
+  box-sizing: content-box;
+}
+#factory-panel .fx-job strong:empty {
+  display: none;
 }
 #factory-panel .fx-job strong {
+  margin-left: auto;
   font-size: 23px;
   font-variant-numeric: tabular-nums;
 }
-#factory-panel progress {
+#factory-panel .fx-station:has(.fx-idle) {
+  display: flex;
+  flex-direction: column;
+  text-align: center;
+}
+#factory-panel .fx-job.fx-idle {
+  flex-direction: column;
+  margin: auto 0 8px;
+  gap: 6px;
+}
+#factory-panel .fx-idle .fx-dial {
   width: 100%;
-  height: 13px;
-  appearance: none;
-  border: 2px solid #190d08;
-  border-radius: 6px;
-  overflow: hidden;
-  margin: 6px 0 15px;
-  accent-color: var(--gold);
+  height: 150px;
+  background: radial-gradient(ellipse closest-side, #f8ad5a44, transparent);
+  box-shadow: none;
 }
-#factory-panel progress::-webkit-progress-bar {
-  background: repeating-linear-gradient(110deg, #3b3028 0 7px, #554335 7px 10px);
+#factory-panel .fx-idle .fx-dial img {
+  width: 150px;
+  height: 150px;
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  filter: drop-shadow(0 6px 6px #16090380);
 }
-#factory-panel progress::-webkit-progress-value {
-  background: linear-gradient(#ffdc89, #d8883b);
+#factory-panel [data-field="idle"] {
+  margin-bottom: auto;
+  padding-bottom: 20px;
+}
+#factory-panel .fx-costs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
+  gap: 6px;
+  margin-bottom: 6px;
+}
+#factory-panel [data-material] {
+  padding: 5px 8px;
+  gap: 5px;
+  background: var(--well);
+  border-radius: 9px;
+  font-size: 13px;
 }
 #factory-panel .fx-output {
   text-align: right;
@@ -388,7 +475,13 @@
   color: #a4e0af;
 }
 #factory-panel .fx-use {
-  border-left: 3px solid var(--gold);
+  display: grid;
+  grid-template-columns: 1fr auto;
+  background: #ffcb7210;
+}
+#factory-panel .fx-use p {
+  grid-column: 1/-1;
+  grid-row: 2;
 }
 #factory-panel .fx-use button {
   background: none;
@@ -419,10 +512,20 @@
 }
 #factory-panel .fx-pick {
   margin: 10px 0;
+  gap: 5px;
+  flex-wrap: wrap;
 }
 #factory-panel .fx-pick button {
-  flex: 1;
-  padding: 4px;
+  flex: 1 0 46px;
+  padding: 5px 0;
+  background: var(--well);
+  border-color: var(--edge);
+  border-radius: 11px;
+}
+#factory-panel .fx-pick button[aria-pressed="true"] {
+  background: linear-gradient(#ffe8ac, #f4bb66);
+  border-color: #ffeab6;
+  color: #442014;
 }
 #factory-panel img {
   vertical-align: middle;
@@ -452,43 +555,6 @@
 #factory-panel [role="status"]:empty {
   display: none;
 }
-@media (max-width: 1180px) {
-  #footer-container:has(#factory-panel:not(.hidden)) {
-    width: min(810px, 96vw);
-    left: 50%;
-    translate: -50%;
-  }
-}
-@media (max-width: 700px) {
-  #factory-panel .fx-line {
-    grid-template-columns: 1fr;
-  }
-  #factory-panel header {
-    flex-wrap: wrap;
-  }
-  #factory-panel nav {
-    order: 1;
-    width: 100%;
-  }
-  #factory-panel .fx-machine img {
-    display: none;
-  }
-}
-#factory-panel header {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  gap: 7px;
-  padding: 7px 12px;
-}
-#factory-panel nav {
-  gap: 4px;
-  flex-wrap: wrap;
-}
-#factory-panel nav button {
-  font-size: 13px;
-  padding: 6px 8px;
-}
 #factory-panel .fx-lines,
 #factory-panel .fx-actions {
   display: flex;
@@ -496,26 +562,28 @@
   flex-wrap: wrap;
 }
 #factory-panel .fx-lines {
-  padding: 8px 14px;
-  background: #281710;
-  border-bottom: 1px solid var(--edge);
+  padding: 10px 12px;
 }
 #factory-panel .fx-lines button {
   flex: 1;
-  padding: 5px 10px;
-  text-align: left;
-  min-width: 105px;
-  background: #392319;
+  padding: 5px;
+  min-width: 0;
+  background: transparent;
+  border-color: transparent;
 }
 #factory-panel .fx-lines button[aria-pressed="true"] {
-  background: #684127;
+  background: var(--well);
+  border-color: var(--edge);
+}
+#factory-panel .fx-lines button:disabled {
+  opacity: .76;
+}
+#factory-panel .fx-lines button:disabled b {
+  color: #dfc6ad;
 }
 #factory-panel .fx-lines small {
   margin-left: 8px;
   font-size: 12px;
-}
-#factory-panel .fx-settings {
-  padding: 16px 20px;
 }
 #factory-panel .fx-settings p {
   margin: 7px 0;
@@ -580,15 +648,6 @@
 #factory-panel .fx-warehouse b {
   margin-left: auto;
 }
-#factory-panel .fx-pick {
-  flex-wrap: wrap;
-  gap: 4px;
-}
-#factory-panel .fx-pick button {
-  min-width: 66px;
-  font-size: 12px;
-  padding: 4px;
-}
 #factory-panel .fx-pick span {
   display: block;
   font-size: 12px;
@@ -612,28 +671,62 @@
   max-height: 90dvh;
   overflow-y: auto;
 }
-@media (max-width: 1300px) {
+@media (max-width: 880px) {
   #factory-panel header {
     flex-wrap: wrap;
+    gap: 5px;
   }
   #factory-panel nav {
     order: 1;
     width: 100%;
   }
+  #factory-panel nav button {
+    flex: 1;
+    font-size: 12px;
+    padding: 6px 2px;
+  }
+  #factory-panel .fx-lines small {
+    display: block;
+    margin: 0;
+  }
 }
-@media (max-width: 700px) {
-  #factory-panel :is(.fx-inputs, .fx-warehouse, .fx-stages) {
+@media (max-width: 760px) {
+  #factory-panel :is(.fx-line, .fx-inputs, .fx-warehouse, .fx-stages) {
     grid-template-columns: 1fr;
   }
   #factory-panel header {
     position: static;
+    padding: 6px;
   }
-  #factory-panel nav button {
-    font-size: 12px;
+  #factory-panel .fx-line {
+    padding: 0 6px 6px;
+  }
+  #factory-panel .fx-line section {
+    padding: 10px;
+  }
+  #factory-panel .fx-machine img {
+    display: none;
+  }
+  #factory-panel .fx-pick button {
+    flex-basis: 21%;
+  }
+  #factory-panel .fx-lines {
     padding: 5px;
+    gap: 2px;
   }
+  #factory-panel .fx-job {
+    flex-wrap: wrap;
+  }
+  #factory-panel .fx-job strong {
+    font-size: 18px;
+  }
+}
+@media (max-width: 380px) {
   #factory-panel header img {
     display: none;
+  }
+  #factory-panel nav button {
+    font-size: 11px;
   }
 }
 

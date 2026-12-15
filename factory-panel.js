@@ -85,10 +85,34 @@
           <div class="fx-output"><small>Factory output</small><strong data-field="rate"></strong></div><button data-field="close" aria-label="Close Factory">×</button></header>
         <div class="fx-lines" data-field="lines">${[0, 1, 2].map((i) => `<button data-line="${i}"><b>Line 0${i + 1}</b><small data-field="status${i}"></small></button>`).join("")}</div>
         <div data-field="line" class="fx-line">
-          <section>
+          <section class="fx-recipe">
+            <div class="fx-row"><h3>New order</h3><select data-field="mode" aria-label="Production mode">${modeOptions}</select></div>
+            <p data-field="modeNote"></p>
+            <div class="fx-pick">${products.map((k) => `<button data-product="${k}" title="${F.name(k)}" aria-label="${F.name(k)}">${image(icons[k], 32)}<span>${k}</span></button>`).join("")}</div>
+            <div class="fx-use"><b data-field="productName"></b><p data-field="use"></p><button data-field="visit"></button></div>
+            <div class="fx-row fx-materials"><h3>Inputs</h3><span>Stock / needed</span></div>
+            <div class="fx-costs">${Object.keys(icons)
+              .filter((k) => !jobs[k] || k === "Cream" || k === "Alloy")
+              .map(
+                (k) =>
+                  `<div class="fx-row" data-material="${k}">${image(icons[k], 28)}${k}<b data-field="${k}"></b></div>`,
+              )
+              .join("")}</div>
+            <div class="fx-row"><p data-field="value"></p><button data-field="source"></button></div>
+            <p class="fx-stock" data-field="stock"></p>
+            <button data-field="order"></button>
+            <div class="fx-row"><button data-field="pin"></button><small data-field="warning"></small></div>
+          </section>
+          <section class="fx-station">
             <h3>Current order</h3>
-            <div class="fx-row fx-job"><img alt="" width="58" height="58" data-field="product"><div><h4 data-field="job"></h4><p data-field="pace"></p></div><strong data-field="time"></strong></div>
-            <progress aria-label="Order progress" max="100" data-field="progress"></progress>
+            <div class="fx-job" data-field="currentOrder">
+              <div class="fx-dial" data-field="dial">
+                <progress aria-label="Order progress" max="100" data-field="progress"></progress>
+                <img alt="" width="76" height="76" data-field="product">
+              </div>
+              <div><h4 data-field="job"></h4><p data-field="pace"></p></div>
+              <strong data-field="time"></strong>
+            </div>
             <div data-field="rushBox" class="fx-rush">
               <div class="fx-row">${image("production/processingBoost", 34)}<b>Rush this order</b><button data-field="rush" aria-describedby="fx-comparison"></button></div>
               <table id="fx-comparison" aria-label="Rush comparison">
@@ -100,28 +124,10 @@
               </table>
               <p data-field="share"></p><p data-field="estimate"></p>
             </div>
-            <p data-field="idle">Start an order to compare normal production with Rush. Rush finishes the order faster by using part of one Factory’s donut output.</p>
+            <p data-field="idle">Rush trades donut output for a faster finish.</p>
             <div class="fx-next"><h3 data-field="waiting"></h3>
              ${[1, 2, 3].map((i) => `<div class="fx-row" data-field="slot${i}"><div><b data-field="next${i}"></b><p data-field="refund${i}"></p></div><button data-cancel="${i}" data-field="${i === 1 ? "cancel" : "cancel" + i}">Cancel</button></div>`).join("")}
             </div>
-          </section>
-          <section>
-            <div class="fx-row"><h3>New order</h3><select data-field="mode" aria-label="Production mode">${modeOptions}</select></div>
-            <p data-field="modeNote"></p>
-            <div class="fx-pick">${products.map((k) => `<button data-product="${k}" title="${F.name(k)}" aria-label="${F.name(k)}">${image(icons[k], 32)}<span>${k}</span></button>`).join("")}</div>
-            <div class="fx-use"><b data-field="productName"></b><p data-field="use"></p><button data-field="visit"></button></div>
-            <div class="fx-row fx-materials"><h3>Inputs</h3><span>Stock / needed</span></div>
-            ${Object.keys(icons)
-              .filter((k) => !jobs[k] || k === "Cream" || k === "Alloy")
-              .map(
-                (k) =>
-                  `<div class="fx-row" data-material="${k}">${image(icons[k], 28)}${k}<b data-field="${k}"></b></div>`,
-              )
-              .join("")}
-            <div class="fx-row"><p data-field="value"></p><button data-field="source"></button></div>
-            <p class="fx-stock" data-field="stock"></p>
-            <button data-field="order"></button>
-            <div class="fx-row"><button data-field="pin"></button><small data-field="warning"></small></div>
           </section>
         </div>
         <div class="fx-settings" data-field="auto" hidden>
@@ -192,7 +198,12 @@
         this.ui.act("source", this.source, clicks, f.message);
         return;
       }
-      const act = (action, key) => this.ui.act(action, key, clicks, f.message);
+      const act = (action, key) => {
+        this.ui.act(action, key, clicks, f.message);
+        // Keep keyboard navigation inside the panel when an action disables its button.
+        if (b.disabled || b.closest("[hidden]"))
+          this.root.querySelector('nav [aria-pressed="true"]').focus({ preventScroll: true });
+      };
       if (d.install) act("install", d.install);
       if (b === f.pin) act("pin", this.selected);
       if (b === f.enable) {
@@ -422,10 +433,11 @@
       this.current = job;
       this.waiting = queue.slice(1);
       const time = job ? n.duration(job) : 0;
-      f.product.hidden = !job;
-      if (job && f.product.dataset.product !== job.product) {
-        f.product.dataset.product = job.product;
-        f.product.src = "img/" + icons[job.product] + ".webp";
+      f.currentOrder.classList.toggle("fx-idle", !job);
+      const artwork = job ? icons[job.product] : "production/megaFactory";
+      if (f.product.dataset.artwork !== artwork) {
+        f.product.dataset.artwork = artwork;
+        f.product.src = "img/" + artwork + ".webp";
       }
       this.text("job", job ? F.name(job.product) + " ×" + modes[job.mode].units : "Line idle");
       const pace = [
@@ -435,15 +447,18 @@
       ]
         .filter(Boolean)
         .join(" · ");
-      this.text("pace", job ? pace : "Choose an order");
+      this.text("pace", job ? pace : "Pick a product to get started");
       this.text("time", job ? clock(time) : "");
-      f.progress.hidden = Boolean(job && !job.total);
+      f.progress.hidden = !job?.total;
       const pct = job?.total ? Math.floor(100 * (1 - job.left / job.total)) : 0;
-      if (f.progress.value !== pct) f.progress.value = pct;
+      if (f.progress.value !== pct) {
+        f.progress.value = pct;
+        f.dial.style.setProperty("--done", pct + "%");
+      }
       f.rushBox.hidden = !job;
       f.idle.hidden = !!job;
       if (job) this.rushPreview(job, building);
-      this.text("waiting", "Waiting · " + this.waiting.length + "/" + (n.queueLimit - 1));
+      this.text("waiting", "Queue · " + this.waiting.length + "/" + (n.queueLimit - 1));
       for (const i of [1, 2, 3]) {
         const next = queue[i];
         f["slot" + i].hidden = !next;
@@ -513,7 +528,7 @@
           Parts: "dispatch",
         }[k] || "machinery";
       this.text("visit", this.visit[0].toUpperCase() + this.visit.slice(1));
-      for (const b of this.root.querySelectorAll("[data-product]")) {
+      for (const b of this.root.querySelectorAll("button[data-product]")) {
         b.hidden = n.factoryCount < F.unlock(b.dataset.product);
         const pressed = String(b.dataset.product === k);
         if (b.getAttribute("aria-pressed") !== pressed) b.setAttribute("aria-pressed", pressed);
