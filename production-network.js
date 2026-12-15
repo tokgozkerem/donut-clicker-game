@@ -214,7 +214,7 @@
       if (has(jobs, key)) return this.capacity - F.scheduled(this.state, key);
       return Number.MAX_SAFE_INTEGER;
     }
-    transfer(cost, returning = false) {
+    transfer(cost, returning = false, paidOre = null) {
       const writes = [];
       for (const [key, qty] of Object.entries(cost)) {
         const [store, k] = this.slot(key);
@@ -227,9 +227,25 @@
           (!goods.includes(key) && !units(old))
         )
           return false;
-        writes.push([store, k, next]);
+        writes.push({store, k, next, key, qty});
       }
-      for (const [store, k, value] of writes) store[k] = value;
+      for (const {store, k, next, key, qty} of writes) {
+        // Use mined units first. A cancelled order restores its original cost basis.
+        if (store === this.game.ores?.[key]) {
+          const bought = store.bought || 0;
+          const refund = paidOre?.[key];
+          if (!returning && bought > next) {
+            if (paidOre) paidOre[key] = { units: bought - next, average: store.average };
+            store.bought = next;
+            if (!next) store.average = 0;
+          } else if (returning && refund && units(refund.units, qty) && refund.units > 0 &&
+                     Number.isFinite(refund.average) && refund.average > 0) {
+            store.bought = bought + refund.units;
+            store.average = ((store.average || 0) * bought + refund.average * refund.units) / store.bought;
+          }
+        }
+        store[k] = next;
+      }
       return true;
     }
 
@@ -363,7 +379,8 @@
       return "";
     }
     order(product, i = 0, mode = "balanced", auto = false) {
-      if (this.blocked(product, i, mode, auto) || !this.transfer(F.inputCost(product, mode)))
+      const paidOre = {};
+      if (this.blocked(product, i, mode, auto) || !this.transfer(F.inputCost(product, mode), false, paidOre))
         return false;
       const s = this.state,
         total = this.work(product, mode);
@@ -372,6 +389,7 @@
         mode,
         total,
         left: total,
+        ...(Object.keys(paidOre).length && { paidOre }),
         festival: !auto && s.event?.route === "industry",
       });
       if (s.pin === product) s.pin = null;
@@ -381,7 +399,7 @@
       const q = this.state.lines[i]?.queue;
       if (!expected || !q) return false;
       const pos = q.indexOf(expected);
-      if (pos < 1 || !this.transfer(F.inputCost(expected.product, expected.mode), true))
+      if (pos < 1 || !this.transfer(F.inputCost(expected.product, expected.mode), true, expected.paidOre))
         return false;
       q.splice(pos, 1);
       return true;

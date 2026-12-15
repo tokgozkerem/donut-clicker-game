@@ -2113,328 +2113,142 @@ h3::after {
    #ffeab6 cream, #2c1810 dark brown
    ======================================== */
 
-#mine-panel {
-  display: flex;
-  flex-direction: column;
-  padding: 10px;
-  padding-top: 6px;
-}
-
-.mine-content {
-  display: grid;
-  grid-template-columns: 1fr 1.6fr;
-  gap: 8px;
-  min-width: 0;
-  overflow: hidden;
-}
-
-/* ---- LEFT: inventory ---- */
-#mine-panel .left-section {
-  background: rgba(44, 24, 16, 0.5);
-  border: 1px solid rgba(255, 234, 182, 0.12);
-  border-radius: 12px;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.mine-content-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 10px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid rgba(255, 234, 182, 0.08);
-}
-
-.mine-section-title {
-  font-size: 0.9rem;
-  font-weight: 700;
-  color: #ffeab6;
-}
-
-.mine-topbar-timer {
-  margin-left: auto;
-  font-size: 0.72rem;
-  font-weight: 600;
-  color: #fccb72;
-  background: rgba(252, 203, 114, 0.1);
-  border: 1px solid rgba(252, 203, 114, 0.18);
-  padding: 2px 8px;
-  border-radius: 12px;
-}
-
-.mine-header-icon {
-  width: 42px;
-  height: 42px;
-  border-radius: 10px;
-  border: 2px solid rgba(255, 234, 182, 0.2);
-  padding: 3px;
-  background: rgba(252, 203, 114, 0.08);
-  flex-shrink: 0;
-}
-
-.mine-header-stats {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  flex: 1;
-}
-
-.mine-stat-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.mine-stat-label {
-  font-size: 0.68rem;
-  color: rgba(255, 234, 182, 0.5);
-  text-transform: uppercase;
-  letter-spacing: 0.6px;
-}
-
-.mine-stat-value {
-  font-size: 0.95rem;
-  font-weight: 700;
-  color: #fccb72;
-}
-
-/* ore inventory chips */
-.ore-container {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-#oreList {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 5px;
-  list-style: none;
+#footer-container:has(#mine-panel:not(.hidden)) {
+  width: min(740px, 100%);
+  left: max(0px, 50% - 370px);
+  max-height: 92vh;
+  max-height: 92dvh;
+  background: linear-gradient(160deg, #46291afc, #2c1810fc 65%);
   padding: 0;
-  margin: 0;
-}
-
-#oreList li {
-  display: flex;
-  align-items: center;
-  font-size: 0.78rem;
-  font-weight: 600;
-  color: #ffeab6;
-  background: rgba(255, 234, 182, 0.06);
-  border: 1px solid rgba(255, 234, 182, 0.1);
-  border-radius: 8px;
-  padding: 4px 7px;
-}
-
-#oreList img {
-  width: 18px;
-  height: 18px;
-  margin-right: 5px;
-  flex-shrink: 0;
-}
-
-.ore-generation-info {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-top: 8px;
-  border-top: 1px solid rgba(255, 234, 182, 0.08);
-  gap: 6px;
-}
-
-.ore-gen-text {
-  font-size: 0.68rem;
-  color: rgba(255, 234, 182, 0.35);
-  line-height: 1.3;
-}
-
-.mine-timer-badge {
-  font-size: 0.78rem;
-  font-weight: 700;
-  color: #fccb72;
-  background: rgba(252, 203, 114, 0.1);
-  padding: 3px 10px;
-  border-radius: 20px;
-  border: 1px solid rgba(252, 203, 114, 0.18);
-  white-space: nowrap;
-  flex-shrink: 0;
-}
-
-/* ---- RIGHT: market ---- */
-#mine-panel .right-section {
-  background: rgba(44, 24, 16, 0.5);
-  border: 1px solid rgba(255, 234, 182, 0.12);
-  border-radius: 12px;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  min-width: 0;
-}
-
-.market-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid rgba(255, 234, 182, 0.1);
-}
-
-.market-header h4 {
-  font-size: 0.9rem;
-  color: #ffeab6;
-  margin: 0;
-  font-weight: 700;
-}
-
-.market-limit-badge {
-  font-size: 0.68rem;
-  color: rgba(255, 234, 182, 0.55);
-  background: rgba(255, 234, 182, 0.08);
-  padding: 3px 9px;
-  border-radius: 20px;
-  border: 1px solid rgba(255, 234, 182, 0.12);
-}
-
-.market-guide-btn {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 234, 182, 0.2);
-  background: rgba(255, 234, 182, 0.06);
-  color: rgba(255, 234, 182, 0.5);
-  font-size: 0.65rem;
-  font-weight: 700;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: all 0.15s ease;
   font-family: "Playpen Sans", cursive;
-  padding: 0;
+  overscroll-behavior: contain;
 }
-
-.market-guide-btn:hover {
-  background: rgba(252, 203, 114, 0.18);
-  border-color: rgba(252, 203, 114, 0.4);
-  color: #fccb72;
-}
-
-/* ore cards in market */
-.market-container {
-  flex: 1;
-  display: flex;
+#mine-panel {
+  --gold: #fccb72;
+  --cream: #ffeab6;
+  --green: #94db94;
+  --salmon: #ff9a97;
+  --edge: #ffeab626;
   flex-direction: column;
+  padding: 10px 16px max(8px, env(safe-area-inset-bottom));
+  color: var(--cream);
+  gap: 6px;
+  font-size: .86rem;
+  font-variant-numeric: tabular-nums;
+  overflow: visible;
+}
+#mine-panel :is(button,input) {
+  font: inherit;
+  color: inherit;
+  background: #ffeab60c;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  padding: 5px 10px;
+  min-height: 32px;
+  box-sizing: border-box;
+}
+#mine-panel button {cursor:pointer; font-weight:600}
+#mine-panel button:disabled {opacity:.55; cursor:default}
+#mine-panel button:hover:not(:disabled) {border-color:var(--gold); background-color:#fccb721c}
+#mine-panel button[aria-pressed=true] {border-color:var(--gold); background:#fccb7217}
+#mine-panel :focus-visible {outline:2px solid var(--cream); outline-offset:2px}
+.mine-head,.mine-keep,.mine-stats,.mine-kind,.mine-actions {
+  display:flex;
+  align-items:center;
+  gap:9px;
+}
+.mine-head strong {font-size:1.04rem; color:var(--gold)}
+.mine-next,#remainingChances,#mine-sizes {margin-left:auto}
+#mine-panel #mine-timer {min-width:0; padding:0; font:inherit; font-weight:bold; color:var(--gold)}
+#mine-panel #mine-timer.almost-ready {color:var(--salmon); text-shadow:0 0 7px #fd919388}
+#mine-panel #close-mine-panel {border:0; background:none; font-size:1.5rem; line-height:1; padding:2px 6px}
+#mine-progress {width:100%; height:4px; appearance:none; border:none; accent-color:var(--gold)}
+#mine-progress::-webkit-progress-bar {background:#fff1; border-radius:5px}
+#mine-progress::-webkit-progress-value {background:var(--gold); border-radius:5px}
+.mine-stats {padding:4px 0; border-bottom:1px solid var(--edge); gap:0}
+.mine-stats span {flex:1; font-size:.8rem; color:#e7cda9; overflow-wrap:anywhere}
+.mine-stats span + span {border-left:1px solid var(--edge)}
+.mine-stats b {display:block; color:var(--cream); font-size:.95rem}
+#mine-event {background:#fccb721a; color:var(--gold); border-radius:8px; padding:6px; font-weight:600}
+#marketGuidePanel {text-align:left; margin:0; font-size:.82rem}
+#marketGuidePanel p {margin:5px 0}
+#marketList {display:grid; gap:5px}
+#mine-panel .market-ore-card {
+  --move:var(--cream);
+  position:relative;
+  display:grid;
+  grid-template-columns: minmax(145px,1fr) 1.25fr minmax(185px,1.25fr);
+  align-items:center;
+  text-align:left;
+  gap:12px;
+  width:100%;
+  min-width:0;
+  padding:6px 12px;
+  border-radius:11px;
+}
+#mine-panel [data-direction="1"] {--move:var(--green)}
+#mine-panel [data-direction="-1"] {--move:var(--salmon)}
+.mine-kind img {width:34px; height:34px; object-fit:contain; filter:drop-shadow(0 2px 3px #160a06)}
+.mine-kind,.mine-quote {overflow-wrap:anywhere}
+.mine-count {color:var(--gold)}
+.market-ore-card small,#mine-position,.mine-keep {display:block; font-size:.76rem; font-weight:400; color:#e6caaa}
+.mine-quote {text-align:right}
+.mine-quote img {vertical-align:middle}
+.mine-quote b {font-size:.96rem}
+.mine-quote em {color:var(--move); font-size:.78rem; font-style:normal; white-space:nowrap}
+.mine-chart {position:relative; height:40px; color:var(--move)}
+.mine-chart svg {width:100%; height:100%; overflow:hidden}
+.mine-chart span {position:absolute; z-index:2; left:50%; transform:translateX(-50%); top:-13px; white-space:nowrap; padding:2px 6px; border-radius:5px; background:#27130d; color:var(--cream); font-size:.75rem; pointer-events:none}
+.mine-gain {position:absolute; top:0; left:12px; color:var(--green); text-shadow:0 1px 3px black}
+.mine-order {padding-top:2px}
+#mine-sizes {display:flex; gap:4px}
+#mine-position {text-align:left; margin:2px 0}
+.mine-keep {display:flex; flex-wrap:wrap; gap:6px 15px; margin-bottom:5px}
+.mine-keep label {display:flex; gap:5px; align-items:center}
+#mine-panel #mine-keep {width:72px; min-height:30px; padding:3px 6px}
+#mine-panel #mine-protect {accent-color:var(--gold); width:17px; margin:0}
+#mine-free {margin-left:auto}
+.mine-actions {align-items:stretch}
+.mine-actions button {flex:1; white-space:pre-line; overflow-wrap:anywhere; min-width:0}
+#mine-panel #buyBtn {background:#81c78420; color:var(--green); border-color:#81c78466}
+#mine-panel #sellBtn {background:#fd919320; color:var(--salmon); border-color:#fd919366}
+#mine-panel #sellAllBtn {background:linear-gradient(#ffda93,#edb152); color:#402213}
+#mine-receipt {min-height:1.5em; color:var(--gold); font-size:.8rem}
+@media (max-width:1120px) {
+  body:has(#mine-panel:not(.hidden)) .quest-notification {
+    top: max(4px, env(safe-area-inset-top));
+    bottom: auto;
+    pointer-events: none;
+  }
+}
+@media (max-width:570px) {
+  #mine-panel {padding:8px; font-size:.8rem; gap:4px}
+  .mine-head,.mine-kind,.mine-actions {gap:5px}
+  #mine-panel .mine-head strong {font-size:.9rem}
+  #mine-panel .market-ore-card {grid-template-columns: 1fr 1.25fr; gap:0 6px; padding:5px 8px}
+  .mine-kind {grid-row:1 / 3; align-items:center; gap:6px}
+  .mine-kind img {width:26px; height:26px}
+  .mine-chart {grid-column:2; grid-row:2; height:36px}
+  .mine-quote {grid-column:2; grid-row:1}
+  .mine-quote b,.mine-stats b {font-size:.83rem}
+  .mine-stats span,.market-ore-card small,.mine-next,.mine-quote em,.mine-keep {font-size:.7rem}
+  #mine-panel button {padding:4px 6px; min-height:36px}
+  .mine-keep {gap:0 8px}
+  #mine-panel #mine-keep {width:54px}
+  .mine-head>img {width:24px; height:24px}
+  .mine-chart span {left:auto; right:0; transform:none}
+  .mine-kind>span {text-align:left}
+  .mine-count {display:block}
+  #mine-panel #mine-selected {font-size:.82rem}
+  #mine-panel .mine-actions button {min-height:44px}
+  #mine-panel .mine-keep input[type=number] {font-size:16px}
+  #mine-panel .network-link {font-size:.74rem}
+  #mine-panel .mine-head {flex-wrap:wrap}
+}
+@media (prefers-reduced-motion: reduce) {
+  #mine-panel * {animation:none !important; transition:none !important}
 }
 
-.market-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 0;
-  margin: 0;
-  flex: 1;
-}
-
-.market-ore-card {
-  display: grid;
-  grid-template-columns: 36px 1fr auto;
-  align-items: center;
-  gap: 10px;
-  padding: 7px 10px;
-  background: rgba(255, 234, 182, 0.04);
-  border: 1px solid rgba(255, 234, 182, 0.08);
-  border-radius: 10px;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.market-ore-card:hover {
-  background: rgba(252, 203, 114, 0.1);
-  border-color: rgba(252, 203, 114, 0.25);
-}
-
-.market-ore-card.buy-hover:hover {
-  background: rgba(76, 175, 80, 0.1);
-  border-color: rgba(76, 175, 80, 0.3);
-}
-
-.market-ore-card.sell-hover:hover {
-  background: rgba(253, 145, 147, 0.12);
-  border-color: rgba(253, 145, 147, 0.3);
-}
-
-.market-ore-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  flex-shrink: 0;
-}
-
-.market-ore-info {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.market-ore-name {
-  font-size: 0.8rem;
-  font-weight: 600;
-  color: #ffeab6;
-}
-
-.market-ore-chart {
-  width: 100%;
-  height: 24px;
-  border-radius: 4px;
-}
-
-.market-ore-price {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 2px;
-  font-size: 0.85rem;
-  font-weight: 700;
-  color: #ffeab6;
-  white-space: nowrap;
-}
-
-.market-ore-price .price-change {
-  font-size: 0.62rem;
-  font-weight: 600;
-  padding: 1px 6px;
-  border-radius: 4px;
-}
-
-.price-up {
-  color: #81c784;
-}
-.price-down {
-  color: #fd9193;
-}
-
-.price-change-up {
-  background: rgba(129, 199, 132, 0.14);
-  color: #81c784;
-}
-
-.price-change-down {
-  background: rgba(253, 145, 147, 0.14);
-  color: #fd9193;
-}
-
-.ore-name {
-  font-weight: bold;
-  color: #ffeab6;
-}
 .donut-money-icon {
   width: 14px;
   height: 14px;
@@ -2456,58 +2270,6 @@ h3::after {
   animation: none;
   transform: scale(1.1);
   filter: brightness(1.4);
-}
-
-/* buy / sell buttons */
-.market-actions {
-  display: flex;
-  gap: 6px;
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid rgba(255, 234, 182, 0.08);
-}
-
-.market-btn {
-  flex: 1;
-  background: rgba(129, 199, 132, 0.15);
-  color: #81c784;
-  border: 1px solid rgba(129, 199, 132, 0.25);
-  padding: 8px 14px;
-  border-radius: 10px;
-  font-size: 0.85em;
-  font-weight: 700;
-  cursor: pointer;
-  transition: all 0.15s ease;
-  font-family: "Playpen Sans", cursive;
-}
-
-.market-btn:hover {
-  background: rgba(129, 199, 132, 0.25);
-}
-.market-btn:active {
-  transform: scale(0.97);
-}
-
-.market-btn.selected {
-  background: rgba(129, 199, 132, 0.3);
-  border-color: #81c784;
-  box-shadow: 0 0 10px rgba(129, 199, 132, 0.12);
-}
-
-#sellBtn {
-  background: rgba(253, 145, 147, 0.15);
-  color: #fd9193;
-  border-color: rgba(253, 145, 147, 0.25);
-}
-
-#sellBtn:hover {
-  background: rgba(253, 145, 147, 0.25);
-}
-
-#sellBtn.selected {
-  background: rgba(253, 145, 147, 0.3);
-  border-color: #fd9193;
-  box-shadow: 0 0 10px rgba(253, 145, 147, 0.12);
 }
 
 /* ---- Guide panel ---- */
@@ -6454,24 +6216,6 @@ input:checked + .slider:before {
   color: white;
 }
 
-#sellAllBtn {
-  background: linear-gradient(135deg, #ffd700, #daa520);
-  color: #2a2a2a;
-  font-weight: bold;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-  border: 1px solid rgba(218, 165, 32, 0.3);
-}
-
-#sellAllBtn:hover {
-  background: linear-gradient(135deg, #daa520, #ffd700);
-  transform: translateY(-1px);
-  box-shadow: 0 4px 8px rgba(0, 0, 0, 0.15);
-}
-
-#sellAllBtn:active {
-  transform: translateY(0);
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
-}
 /* Scrollbar stili */
 .quests-container::-webkit-scrollbar {
   width: 6px;
@@ -6670,16 +6414,13 @@ input:checked + .slider:before {
   }
 
   /* Panel içerik düzenlemeleri */
-  .baker-content,
-  .mine-content {
+  .baker-content {
     grid-template-columns: 1fr;
     gap: 15px;
     padding: 10px;
   }
 
-  .market-grid {
-    margin-left: 0;
-  }
+
 }
 
 /* Tablet Düzenlemesi */
@@ -6694,8 +6435,7 @@ input:checked + .slider:before {
     left: 5%;
   }
 
-  .baker-content,
-  .mine-content {
+  .baker-content {
     grid-template-columns: 1fr 1fr;
     gap: 20px;
   }

@@ -98,7 +98,7 @@
     />
 
     <!-- CSS -->
-    <link rel="stylesheet" href="styles.css?v=1.8.0.1" />
+    <link rel="stylesheet" href="styles.css?v=1.8.1" />
     <link rel="stylesheet" href="production-panel.css?v=1.8.0.2" />
     <link rel="stylesheet" href="store-visibility.css?v=1.4.4" />
 
@@ -786,120 +786,63 @@
         </div>
         <!-- Mine Panel -->
         <div id="mine-panel" class="footer-panel hidden">
-          <span id="close-mine-panel" class="close-btn">&times;</span>
-          <div class="mine-content">
-            <div class="left-section">
-              <div class="mine-content-header">
-                <img
-                  src="img/mine.webp"
-                  alt="Mine"
-                  class="mine-header-icon"
-                  loading="lazy"
-                  decoding="async"
-                  fetchpriority="low"
-                />
-                <span class="mine-section-title">Mine</span>
-                <button type="button" class="network-link" data-production="workshop">Workshop</button>
-                <span class="mine-topbar-timer"
-                  ><span id="mine-timer">60</span>s</span
-                >
-              </div>
-              <div class="mine-header-stats">
-                <div class="mine-stat-row">
-                  <span class="mine-stat-label">Workers</span>
-                  <span class="mine-stat-value" id="workerCount">0</span>
-                </div>
-                <div class="mine-stat-row">
-                  <span class="mine-stat-label">Total Ore</span>
-                  <span class="mine-stat-value" id="oreCount">0</span>
-                </div>
-              </div>
-
-              <div class="ore-container">
-                <ul id="oreList"></ul>
-                <div class="ore-generation-info">
-                  <span class="ore-gen-text"
-                    >Each worker produces 5 ore per cycle</span
-                  >
-                </div>
-              </div>
-            </div>
-
-            <div class="right-section">
-              <div class="market-header">
-                <h4>Ore Market</h4>
-                <span id="remainingChances" class="market-limit-badge"
-                  >10 / 10</span
-                >
-                <button
-                  id="marketGuideBtn"
-                  class="market-guide-btn"
-                  title="How does the market work?"
-                >
-                  ?
-                </button>
-              </div>
-              <div class="market-container">
-                <div id="marketList" class="market-grid"></div>
-                <div class="market-actions">
-                  <button id="buyBtn" class="market-btn">Buy</button>
-                  <button id="sellBtn" class="market-btn">Sell</button>
-                </div>
-              </div>
-            </div>
+          <div class="mine-head">
+            <img src="img/mine.webp" alt="" width="34" height="34">
+            <strong>Mine</strong>
+            <button type="button" class="network-link" data-production="workshop">Workshop</button>
+            <span class="mine-next">Next cycle <b id="mine-timer">60</b>s</span>
+            <button id="close-mine-panel" aria-label="Close mine">&times;</button>
           </div>
-          <!-- Market Guide Panel -->
+          <progress id="mine-progress" max="60" value="0" aria-label="Mine production"></progress>
+          <div class="mine-stats">
+            <span>Workers<b id="workerCount">0</b></span>
+            <span>Ore / cycle<b id="mine-yield">0</b></span>
+            <span>Total ore<b id="oreCount">0</b></span>
+            <span>Stock value<b id="mine-value">0</b></span>
+          </div>
+          <div id="mine-event" hidden></div>
+          <div class="mine-head">
+            <strong>Ore Market</strong>
+            <span id="remainingChances"></span>
+            <button id="marketGuideBtn" aria-label="Market guide" aria-controls="marketGuidePanel" aria-expanded="false">?</button>
+          </div>
           <div id="marketGuidePanel" class="market-guide-panel hidden">
             <div class="guide-content">
               <div class="guide-header">
                 <span class="guide-title">Market Guide</span>
-                <span id="closeMarketGuide" class="guide-close">&times;</span>
+                <button id="closeMarketGuide" aria-label="Close market guide">&times;</button>
               </div>
-              <div class="guide-body">
-                <div class="guide-item">
-                  <span class="guide-icon">&#9203;</span>
-                  <p>
-                    Ore prices update every <strong>60 seconds</strong> along
-                    with ore production.
-                  </p>
-                </div>
-                <div class="guide-item">
-                  <span class="guide-icon">&#128200;</span>
-                  <p>
-                    Prices fluctuate around <strong>market reference values</strong>
-                    with short-term trends and a gradual pull back toward reference.
-                    References follow lasting progression when inventory is empty;
-                    temporary buffs do not raise them. Hover an ore for its reference.
-                  </p>
-                </div>
-                <div class="guide-item">
-                  <span class="guide-icon">&#9878;</span>
-                  <p>
-                    <strong>Volatility</strong> varies by ore: Copper is the
-                    most stable, Diamond swings the hardest. Rarer ores = bigger
-                    risk & reward.
-                  </p>
-                </div>
-                <div class="guide-item">
-                  <span class="guide-icon">&#128176;</span>
-                  <p>
-                    You have <strong>10 market actions</strong> per 60-second cycle.
-                    Buy one ore, Sell one ore, or <strong>Sell All</strong> each uses
-                    one action. Sell All sells your full inventory, including mined ores.
-                    An action must remain. Old out-of-range quotes are sell only
-                    while gradually returning to normal.
-                  </p>
-                </div>
-                <div class="guide-item">
-                  <span class="guide-icon">&#128161;</span>
-                  <p>
-                    <strong>Tip:</strong> Watch the sparkline charts. Buy when
-                    the trend is low and the line curves upward. Sell before a
-                    peak turns into a dip!
-                  </p>
-                </div>
+              <p>Each worker mines 5 ore per 60 production seconds. Events can boost output or influence prices without guaranteeing a gain.</p>
+              <p>Arrows show the last cycle. Each chart shows up to 30 quotes on the same percentage scale. The dashed line marks base value. Hover or touch the chart to inspect a quote.</p>
+              <p>Prices tend toward base over time. Base follows permanent progress when stock is empty. Older outlying prices are sell-only until they recover.</p>
+              <p>Buy costs one trade per unit. Any sale costs one trade. Max buys as many as your balance and trades allow, or sells all available units of the selected ore.</p>
+              <p>Factory protection keeps pinned materials and automatic line reserves. Set Keep for a minimum of your own. Sales respect the higher amount.</p>
+              <p>Open profit or loss uses average purchase cost for bought units still held. Sales use bought units first. Factory uses mined ore first. Older stock without purchase records counts as mined.</p>
+            </div>
+          </div>
+          <div id="marketList"></div>
+          <div class="mine-order">
+            <div class="mine-head">
+              <strong id="mine-selected"></strong>
+              <div id="mine-sizes" aria-label="Order size" role="group">
+                <button data-size="1" aria-pressed="true">×1</button>
+                <button data-size="5">×5</button>
+                <button data-size="10">×10</button>
+                <button data-size="max">Max</button>
               </div>
             </div>
+            <div id="mine-position"></div>
+            <div class="mine-keep">
+              <label><input type="checkbox" id="mine-protect"> Protect Factory</label>
+              <label>Keep <input type="number" id="mine-keep" min="0" step="1" value="0"></label>
+              <span id="mine-free"></span>
+            </div>
+            <div class="mine-actions">
+              <button id="buyBtn"></button>
+              <button id="sellBtn"></button>
+              <button id="sellAllBtn"></button>
+            </div>
+            <div id="mine-receipt" role="status"></div>
           </div>
         </div>
         <!-- Farm Panel -->
@@ -1755,9 +1698,10 @@
 
     <script defer src="game-content.js?v=1.5.5"></script>
     <script defer src="factory-rules.js?v=1.8.0"></script>
-    <script defer src="production-network.js?v=1.8.0"></script>
+    <script defer src="production-network.js?v=1.8.1"></script>
     <script defer src="factory-panel.js?v=1.8.0.2"></script>
     <script defer src="production-panel.js?v=1.8.0"></script>
-    <script defer src="script.js?v=1.8.0.1"></script>
+    <script defer src="mine-panel.js?v=1.8.1"></script>
+    <script defer src="script.js?v=1.8.1"></script>
   </body>
 </html>

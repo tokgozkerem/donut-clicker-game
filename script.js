@@ -774,7 +774,7 @@
           basePrice: this.items.mine.baseCost * 0.01,
           priceHistory: [],
           trend: 0,
-          volatility: 0.02,
+          volatility: 0.025,
         },
         {
           type: "Iron",
@@ -783,7 +783,7 @@
           basePrice: this.items.mine.baseCost * 0.025,
           priceHistory: [],
           trend: 0,
-          volatility: 0.035,
+          volatility: 0.045,
         },
         {
           type: "Gold",
@@ -792,7 +792,7 @@
           basePrice: this.items.mine.baseCost * 0.05,
           priceHistory: [],
           trend: 0,
-          volatility: 0.05,
+          volatility: 0.075,
         },
         {
           type: "Diamond",
@@ -801,7 +801,7 @@
           basePrice: this.items.mine.baseCost * 0.1,
           priceHistory: [],
           trend: 0,
-          volatility: 0.08,
+          volatility: 0.12,
         },
       ];
       this.workerProductionInterval = 60000; // 60 saniyelik genel üretim döngüsü
@@ -809,9 +809,15 @@
       this.orePurchaseLimit = 10;
       this.oreMarket = null; // Frozen reference snapshot; optional in older saves.
       this.workers = []; // İşçi listesi
-      this.isBuying = false; // Şu an alım mı yapılıyor
-      this.isSelling = false; // Şu an satım mı yapılıyor
-      this.setupMarketButtons();
+      this.mineEvents = [
+        { name: "Gold Rush", cycles: 3, ores: ["Gold"], bias: 0.18, text: "Rising gold demand" },
+        { name: "Industrial Boom", cycles: 4, ores: ["Iron", "Copper"], bias: 0.18, text: "Iron & copper in demand" },
+        { name: "Diamond Shortage", cycles: 2, ores: ["Diamond"], bias: 0.2, text: "Diamond supply is tight" },
+        { name: "Market Crash", cycles: 2, bias: -0.2, text: "Selling pressure on all ores" },
+        { name: "Mining Festival", cycles: 3, yield: 7, text: "7 ore per worker" },
+      ];
+      this.restoreMineSettings();
+      this.minePanel = new window.MinePanel(this);
       this.updateInterval = 250;
       this.donut = document.getElementById("donut");
       this.counter = document.getElementById("donut-count");
@@ -1107,7 +1113,6 @@
       // Constructor içine eklenecek
       this.lastMineProduction = Date.now();
       this.lastBakerProduction = Date.now();
-      this.mineTimer = document.getElementById("mine-timer");
       this.bakerTimer = document.getElementById("baker-timer");
 
       // Resim önbellekleme için yeni özellik
@@ -1409,7 +1414,6 @@
         "perSecondDisplay",
         document.getElementById("per-second"),
       );
-      this.domCache.set("mineTimer", document.getElementById("mine-timer"));
       this.domCache.set("bakerTimer", document.getElementById("baker-timer"));
       this.domCache.set("upgradeList", document.getElementById("upgrade-list"));
 
@@ -1554,6 +1558,7 @@
         if (isSlowFrame) {
           this.lastSlowUiUpdateTime = now;
           this.networkUI?.refresh();
+          this.minePanel?.render();
         }
 
         if (isSlowFrame) {
@@ -2314,8 +2319,7 @@
         this.lastFarmUiUpdateTime = currentTime;
       }
 
-      // Mine ve Baker üretimi zamanlayıcıları
-      const mineElapsedTime = this.timeState.mineProgress;
+      // Baker üretim zamanlayıcısı
       const bakerElapsedTime = this.timeState.bakerProgress;
 
       // Timer DOM güncellemeleri: saniye hissini koruyup gereksiz DOM yazımını azalt
@@ -2323,17 +2327,6 @@
         currentTime - this.lastTimerUiUpdateTime >=
         this.timerUiUpdateInterval
       ) {
-        const mineTimer = this.domCache.get("mineTimer");
-        if (mineTimer) {
-          const mineRemainingTime = Math.ceil((60000 - mineElapsedTime) / 1000);
-          if (
-            mineTimer.textContent !== String(Math.max(0, mineRemainingTime))
-          ) {
-            mineTimer.textContent = Math.max(0, mineRemainingTime);
-            mineTimer.classList.toggle("almost-ready", mineRemainingTime <= 10);
-          }
-        }
-
         const bakerTimer = this.domCache.get("bakerTimer");
         if (bakerTimer) {
           const bakerRemainingTime = Math.ceil(
@@ -2361,7 +2354,7 @@
       this.refreshOreMarketReference();
       this.reconcileMineWorkers();
       const workerCount = this.workers.length;
-      const orePerWorker = 5; // Her işçi için 5 ore
+      const orePerWorker = this.mineEvent?.yield ?? 5;
 
       if (workerCount * orePerWorker > 1000) {
         this.produceLargeResourceBatch(
@@ -2370,7 +2363,6 @@
           workerCount * orePerWorker,
           random,
         );
-        this.updateOreList();
         return;
       }
 
@@ -2393,7 +2385,6 @@
         }
       }
 
-      this.updateOreList();
     }
 
     produceBakerResources(random = Math.random) {
@@ -6248,8 +6239,8 @@
     }
 
     isOreTransitionQuote(ore) {
-      // Ordinary initialized paths cannot reach the safety bounds: the maximum
-      // log displacement is 1.2 * volatility / 0.15. Old outliers are sell-only.
+      // Natural log displacement is bounded by 1.2 * volatility / 0.15.
+      // Diamond can also reach the hard price limits. Legacy outliers are sell-only.
       const displacement =
         Math.log(ore.price) - Math.log(this.getOreReferencePrice(ore));
       return Math.abs(displacement) > (1.2 * ore.volatility) / 0.15 + 1e-12;
@@ -6264,202 +6255,49 @@
           ? Math.max(-1, Math.min(1, state.trend))
           : 0,
         priceHistory: Array.isArray(state?.priceHistory)
-          ? state.priceHistory.filter(positive).slice(-20)
+          ? state.priceHistory.filter(positive).slice(-30)
           : [],
       };
     }
+    restoreMineSettings(settings) {
+      this.protectFactory = settings?.protect === true;
+      const event = this.mineEvents.find((e) => e.name === settings?.event);
+      const left = settings?.left;
+      this.mineEvent = event && Number.isInteger(left) && left > 0 && left <= event.cycles
+        ? { ...event, left } : null;
+      const quiet = settings?.quiet;
+      this.mineQuiet = Number.isInteger(quiet) && quiet >= 0 && quiet <= 5 ? quiet : 5;
+    }
+
+    advanceMineEvent(random) {
+      if (this.mineEvent) {
+        if (--this.mineEvent.left === 0) {
+          this.mineEvent = null;
+          this.mineQuiet = 5;
+        }
+      } else if (this.mineQuiet > 0) {
+        this.mineQuiet--;
+      } else if (random() < 0.16) {
+        const event = this.mineEvents[Math.floor(random() * this.mineEvents.length)];
+        this.mineEvent = { ...event, left: event.cycles };
+      }
+    }
+
     updateOreList() {
-      if (!this.canPresent()) return;
-      if (this.items.mine.count <= 0) return;
-
-      const oreList = document.getElementById("oreList");
-      oreList.innerHTML = "";
-
-      // Ore listesini güncelle
-      this.oreTypes.forEach((ore) => {
-        const oreData = this.ores[ore.type] || { count: 0 };
-        const listItem = document.createElement("li");
-
-        listItem.style.opacity = oreData.count > 0 ? "1" : "0.5";
-        listItem.innerHTML = `<img src="img/${ore.type.toLowerCase()}.webp" alt="${
-          ore.type
-        }"> x${oreData.count}`;
-
-        oreList.appendChild(listItem);
-      });
-
-      // Toplam ore sayısını güncelle (updateTotalOreCount fonksiyonunu buraya taşıdık)
-      const totalOreCount = Object.values(this.ores).reduce(
-        (sum, ore) => sum + ore.count,
-        0,
-      );
-      const oreCountElem = document.getElementById("oreCount");
-      if (oreCountElem) {
-        oreCountElem.textContent = totalOreCount;
-      }
-    }
-    updateMarketDisplay() {
-      if (!this.canPresent()) return;
-      if (this.items.mine.count <= 0) return;
-      const marketList = document.getElementById("marketList");
-      marketList.innerHTML = "";
-
-      this.oreTypes.forEach((ore) => {
-        const card = document.createElement("div");
-        card.className = "market-ore-card";
-        card.dataset.oreType = ore.type;
-
-        // Fiyat değişim yüzdesini hesapla
-        const history = this.getSafeOreMarketState(
-          ore,
-          ore.basePrice,
-        ).priceHistory;
-        let changePercent = null;
-        let isUp = true;
-        if (history.length >= 2) {
-          const prev = history[history.length - 2];
-          const curr = history[history.length - 1];
-          const percent = ((curr - prev) / prev) * 100;
-          if (Number.isFinite(percent)) changePercent = percent;
-          isUp = curr >= prev;
-        }
-
-        // Ore icon
-        const iconImg = document.createElement("img");
-        iconImg.src = `img/${ore.type.toLowerCase()}.webp`;
-        iconImg.alt = ore.type;
-        iconImg.className = "market-ore-icon";
-
-        // Info section (name + sparkline chart)
-        const infoDiv = document.createElement("div");
-        infoDiv.className = "market-ore-info";
-
-        const nameSpan = document.createElement("span");
-        nameSpan.className = "market-ore-name";
-        nameSpan.textContent = ore.type;
-        card.title =
-          `Reference: ${this.formatNumber(this.getOreReferencePrice(ore))} donuts. ` +
-          (this.isOreTransitionQuote(ore)
-            ? "Transition quote: sell only while returning to the normal range."
-            : "Prices fluctuate around this reference; Copper is most stable, Diamond most volatile.");
-
-        // Sparkline canvas
-        const canvas = document.createElement("canvas");
-        canvas.className = "market-ore-chart";
-        canvas.width = 120;
-        canvas.height = 24;
-
-        infoDiv.appendChild(nameSpan);
-        infoDiv.appendChild(canvas);
-
-        // Price section
-        const priceDiv = document.createElement("div");
-        priceDiv.className = "market-ore-price";
-
-        const donutIcon = document.createElement("img");
-        donutIcon.src = "img/donutMoney.webp";
-        donutIcon.alt = "Donut";
-        donutIcon.className = "donut-money-icon";
-
-        const priceText = document.createElement("span");
-        priceText.textContent =
-          Number.isFinite(ore.price) && ore.price > 0
-            ? this.formatNumber(ore.price)
-            : "Unavailable";
-        priceText.className = isUp ? "price-up" : "price-down";
-
-        priceDiv.appendChild(donutIcon);
-        priceDiv.appendChild(priceText);
-
-        // Fiyat değişimi badge
-        if (changePercent !== null) {
-          const changeSpan = document.createElement("span");
-          changeSpan.className = `price-change ${isUp ? "price-change-up" : "price-change-down"}`;
-          changeSpan.textContent = `${isUp ? "+" : ""}${changePercent.toFixed(1)}%`;
-          priceDiv.appendChild(changeSpan);
-        }
-
-        card.appendChild(iconImg);
-        card.appendChild(infoDiv);
-        card.appendChild(priceDiv);
-        marketList.appendChild(card);
-
-        // Buy/sell hover class'larını uygula
-        if (this.isBuying) card.classList.add("buy-hover");
-        if (this.isSelling) card.classList.add("sell-hover");
-
-        // Sparkline çiz
-        this.drawSparkline(canvas, history);
-      });
+      this.minePanel?.render();
     }
 
-    drawSparkline(canvas, data) {
-      const ctx = canvas.getContext("2d");
-      const w = canvas.width;
-      const h = canvas.height;
-      ctx.clearRect(0, 0, w, h);
-
-      if (data.length < 2) {
-        // Yeterli veri yoksa düz çizgi
-        ctx.strokeStyle = "rgba(255, 234, 182, 0.15)";
-        ctx.lineWidth = 1;
-        ctx.setLineDash([3, 3]);
-        ctx.beginPath();
-        ctx.moveTo(0, h / 2);
-        ctx.lineTo(w, h / 2);
-        ctx.stroke();
-        ctx.setLineDash([]);
-        return;
-      }
-
-      const min = Math.min(...data);
-      const max = Math.max(...data);
-      const range = max - min || 1;
-      const padding = 2;
-
-      // Trend rengi belirle (oyun paleti: yeşil = #81c784, kırmızı/salmon = #fd9193)
-      const isUp = data[data.length - 1] >= data[0];
-      const color = isUp ? "#81c784" : "#fd9193";
-
-      // Gradient fill
-      const gradient = ctx.createLinearGradient(0, 0, 0, h);
-      gradient.addColorStop(
-        0,
-        isUp ? "rgba(129, 199, 132, 0.3)" : "rgba(253, 145, 147, 0.3)",
-      );
-      gradient.addColorStop(1, "rgba(0, 0, 0, 0)");
-
-      // Çizgiyi çiz
-      ctx.beginPath();
-      data.forEach((val, i) => {
-        const x = (i / (data.length - 1)) * w;
-        const y = h - padding - ((val - min) / range) * (h - padding * 2);
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      });
-
-      ctx.strokeStyle = color;
-      ctx.lineWidth = 1.5;
-      ctx.lineJoin = "round";
-      ctx.stroke();
-
-      // Fill area
-      const lastX = w;
-      const firstX = 0;
-      ctx.lineTo(lastX, h);
-      ctx.lineTo(firstX, h);
-      ctx.closePath();
-      ctx.fillStyle = gradient;
-      ctx.fill();
-    }
     updateMarketPrices(random = Math.random) {
       if (this.items.mine.count <= 0) return;
 
       this.oreTypes.forEach((ore) => {
         Object.assign(ore, this.getSafeOreMarketState(ore, ore.basePrice));
         // Retain trend memory, with 15% mean reversion in log-price space.
+        const event = this.mineEvent;
+        const eventBias = event && (!event.ores || event.ores.includes(ore.type))
+          ? event.bias || 0 : 0;
         const trendDrift = (random() - 0.5) * 0.4;
-        ore.trend = Math.max(-1, Math.min(1, ore.trend * 0.85 + trendDrift));
+        ore.trend = Math.max(-1, Math.min(1, ore.trend * 0.85 + trendDrift + eventBias));
 
         // Fiyat değişimi = trend yönü + rastgele gürültü (ore'a özel volatilite)
         const noise = (random() - 0.5) * ore.volatility;
@@ -6490,73 +6328,32 @@
           }
         }
 
-        // Fiyat geçmişini kaydet (max 20 nokta)
         ore.priceHistory.push(ore.price);
-        ore.priceHistory = ore.priceHistory.slice(-20);
+        ore.priceHistory = ore.priceHistory.slice(-30);
       });
 
       // Trade limitini her döngüde sıfırla
       this.orePurchaseLimit = 10;
-      this.updatePurchaseLimitBadge();
-      this.updateMarketDisplay();
+      this.advanceMineEvent(random);
+      if (!this._settlingTime) this.updateOreList();
     }
-    setupMarketButtons() {
-      const buyBtn = document.getElementById("buyBtn");
-      const sellBtn = document.getElementById("sellBtn");
-      const sellAllBtn = document.createElement("button"); // Yeni buton oluştur
 
-      // Sell All butonunu yapılandır
-      sellAllBtn.id = "sellAllBtn";
-      sellAllBtn.textContent = "Sell All";
-      sellAllBtn.className = "market-btn"; // Diğer butonlarla aynı stili kullan
-
-      // Butonu ekle (buyBtn ve sellBtn'nin yanına)
-      sellBtn.parentNode.appendChild(sellAllBtn);
-
-      // Mevcut buton dinleyicileri
-      buyBtn.addEventListener("click", () => {
-        this.isBuying = true;
-        this.isSelling = false;
-        this.updateMarketButtonStyles();
-      });
-
-      sellBtn.addEventListener("click", () => {
-        this.isBuying = false;
-        this.isSelling = true;
-        this.updateMarketButtonStyles();
-      });
-
-      // Sell All butonu için dinleyici
-      sellAllBtn.addEventListener("click", () => {
-        this.sellAllOres();
-      });
-
-      // Market listesi dinleyicisi
-      document
-        .getElementById("marketList")
-        .addEventListener("click", (event) => {
-          const card = event.target.closest(".market-ore-card");
-          if (card) {
-            const oreType = card.getAttribute("data-ore-type");
-            this.handleMarketTransaction(oreType);
-          }
-        });
+    availableOre(type) {
+      const stock = this.ores[type];
+      const reserved = this.protectFactory ? this.network.reserved(type) : 0;
+      return Math.max(0, stock.count - Math.max(stock.keep || 0, reserved));
     }
-    updateMarketButtonStyles() {
-      const buyBtn = document.getElementById("buyBtn");
-      const sellBtn = document.getElementById("sellBtn");
 
-      buyBtn.classList.toggle("selected", this.isBuying);
-      sellBtn.classList.toggle("selected", this.isSelling);
-
-      document.querySelectorAll(".market-ore-card").forEach((card) => {
-        card.classList.toggle("buy-hover", this.isBuying);
-        card.classList.toggle("sell-hover", this.isSelling);
-      });
+    saleInventory() {
+      const quantities = {};
+      for (const { type } of this.oreTypes) {
+        const count = this.availableOre(type);
+        if (count > 0) quantities[type] = count;
+      }
+      return quantities;
     }
-    transactOres(quantities, buying = false) {
-      this.settleBeforeMutation();
-      // One call is one market action. Only sales may batch multiple units.
+
+    quoteOres(quantities, buying = false) {
       const allowance = this.orePurchaseLimit;
       if (
         !Number.isInteger(allowance) ||
@@ -6582,7 +6379,7 @@
           ore.price <= 0
         )
           return false;
-        if (buying && (quantity !== 1 || this.isOreTransitionQuote(ore)))
+        if (buying ? this.isOreTransitionQuote(ore) : quantity > this.availableOre(type))
           return false;
         const nextStock = stock + (buying ? quantity : -quantity);
         if (
@@ -6593,14 +6390,14 @@
           return false;
         units += quantity;
         value += ore.price * quantity;
-        changes.push({ type, count: nextStock });
+        changes.push({ type, count: nextStock, quantity, price: ore.price });
       }
       const balance = this.donutCount;
       const nextBalance = balance + (buying ? -value : value);
       if (
         !units ||
         !Number.isFinite(units) ||
-        (buying && units !== 1) ||
+        (buying && (units > allowance || changes.length !== 1)) ||
         !Number.isFinite(value) ||
         value <= 0 ||
         !Number.isFinite(balance) ||
@@ -6610,51 +6407,42 @@
         (buying ? nextBalance >= balance : nextBalance <= balance)
       )
         return false;
-      if (buying) this.donutCount = nextBalance;
-      else if (!this.creditDonuts(value)) return false;
-      for (const change of changes) this.ores[change.type].count = change.count;
-      this.orePurchaseLimit--;
-      return { units, value };
+      return { units, value, changes };
     }
 
-    handleMarketTransaction(oreType) {
-      const ore = this.oreTypes.find((o) => o.type === oreType);
-      if (!ore) return;
-
-      if (this.orePurchaseLimit <= 0) {
-        this.showTransactionError(
-          "No market actions left! Wait for next cycle.",
-        );
-        return;
+    transactOres(quantities, buying = false, expected = null) {
+      this.settleBeforeMutation();
+      const quote = this.quoteOres(quantities === "all" && !buying ? this.saleInventory() : quantities, buying);
+      if (!quote) return false;
+      // Settling a cycle may change both the price and the available inventory.
+      if (expected && (quote.changes.length !== expected.changes.length ||
+          quote.changes.some(({ type, price, quantity }, i) => {
+            const previous = expected.changes[i];
+            return type !== previous.type || price !== previous.price || quantity !== previous.quantity;
+          }))) return false;
+      const { units, value, changes } = quote;
+      if (buying) this.donutCount -= value;
+      else if (!this.creditDonuts(value)) return false;
+      for (const { type, count, quantity, price } of changes) {
+        const stock = this.ores[type];
+        const bought = stock.bought || 0;
+        if (buying) {
+          stock.bought = bought + quantity;
+          stock.average = (stock.average || 0) * (bought / stock.bought)
+            + price * (quantity / stock.bought);
+        } else {
+          if (bought) quote.profit = (quote.profit || 0) +
+            (price - stock.average) * Math.min(bought, quantity);
+          stock.bought = Math.max(0, bought - quantity);
+          if (!stock.bought) stock.average = 0;
+        }
+        stock.count = count;
       }
-
-      if (!this.isBuying && !this.isSelling) return;
-      if (this.isBuying && this.isOreTransitionQuote(ore)) {
-        this.showTransactionError(
-          "This legacy quote is sell only while returning to the normal market range.",
-        );
-        return;
-      }
-      if (!this.transactOres({ [oreType]: 1 }, this.isBuying)) {
-        this.showTransactionError(
-          "Trade could not be completed. Check funds, stock and market price.",
-        );
-        return;
-      }
-      this.updatePurchaseLimitBadge();
+      this.orePurchaseLimit -= buying ? units : 1;
       this.updateDisplay();
       this.updateOreList();
       this.requestSave();
-    }
-
-    updatePurchaseLimitBadge() {
-      if (!this.canPresent()) return;
-      const badge = document.getElementById("remainingChances");
-      if (badge) {
-        badge.textContent = `${this.orePurchaseLimit} / 10`;
-        badge.title =
-          "Market actions remaining. Buy one, Sell one or Sell All each costs one action.";
-      }
+      return quote;
     }
 
     // Yeni metod: İşlem hatası gösterimi
@@ -6773,22 +6561,6 @@
 
       // Expose game instance for inline onclick handlers
       window._game = this;
-
-      // Market Guide butonları
-      const guideBtn = document.getElementById("marketGuideBtn");
-      const guidePanel = document.getElementById("marketGuidePanel");
-      const closeGuide = document.getElementById("closeMarketGuide");
-
-      if (guideBtn && guidePanel) {
-        guideBtn.addEventListener("click", () => {
-          guidePanel.classList.toggle("hidden");
-        });
-      }
-      if (closeGuide && guidePanel) {
-        closeGuide.addEventListener("click", () => {
-          guidePanel.classList.add("hidden");
-        });
-      }
     }
 
     openPanel(type) {
@@ -6819,9 +6591,7 @@
               ore.priceHistory.push(ore.price);
             }
           });
-          this.updateOreList();
-          this.updateMarketDisplay();
-          this.updatePurchaseLimitBadge();
+          this.minePanel.open();
         } else if (type === "factory") {
           this.networkUI.factory.show();
         } else if (type === "baker") {
@@ -7164,6 +6934,8 @@
       this.timeState.bakerProgress = 0;
       this.lastUpdateTime = this.timeState.settledAt;
       this.oreMarket = null;
+      this.restoreMineSettings();
+      this.minePanel.reset();
       this.workers = [];
       this.updateWorkerCount();
       this.bakers = [];
@@ -7757,45 +7529,15 @@
     }
 
     sellAllOres() {
-      this.settleBeforeMutation();
-      if (this.orePurchaseLimit <= 0) {
-        this.showTransactionError(
-          "No market actions left! Wait for next cycle.",
-        );
-        return false;
-      }
-      const quantities = {};
-      // Full liquidation in visible ore order, prepared/credited as one action.
-      for (const ore of this.oreTypes) {
-        const count = this.ores[ore.type]?.count;
-        if (!Number.isInteger(count) || count < 0) {
-          this.showTransactionError(
-            "Ore inventory is invalid. No ores were sold.",
-          );
-          return false;
-        }
-        if (count > 0) quantities[ore.type] = count;
-      }
-      if (!Object.keys(quantities).length) {
-        this.showNotification("No ores to sell!");
-        return false;
-      }
-      const sale = this.transactOres(quantities);
+      const sale = this.transactOres("all");
       if (!sale) {
-        this.showTransactionError(
-          "Sale could not be completed safely. Your ores and trades have been kept.",
-        );
+        this.showTransactionError(this.orePurchaseLimit ? "No available ore to sell." : "No trades left.");
         return false;
       }
-      this.showNotification(
-        `Sold ${this.formatNumber(sale.units)} ores for ${this.formatNumber(sale.value)} donuts! Used 1 market action.`,
-      );
-      this.updatePurchaseLimitBadge();
-      this.updateDisplay();
-      this.updateOreList();
-      this.requestSave();
+      this.minePanel.receipt(sale, false);
       return true;
     }
+
     getRandomBakeryName() {
       const randomIndex = Math.floor(Math.random() * this.bakeryNames.length);
       return this.bakeryNames[randomIndex];
@@ -8161,8 +7903,7 @@
       ) {
         this.updateWorkerCount();
         this.updateOreList();
-        this.updateMarketDisplay();
-        this.updatePurchaseLimitBadge();
+
       }
       if (
         footerOpen &&
@@ -8354,6 +8095,12 @@
           nextPrestigeThreshold: this.nextPrestigeThreshold,
           ores: this.ores,
           oreMarket: this.oreMarket,
+          mineSettings: {
+            event: this.mineEvent?.name,
+            left: this.mineEvent?.left,
+            quiet: this.mineQuiet,
+            protect: this.protectFactory,
+          },
           oreTypePrices: this.oreTypes.map((o) => ({
             type: o.type,
             price: o.price,
@@ -8712,7 +8459,19 @@
         this.hasDonutClicked = gameState.hasDonutClicked || false;
         this.productionMultiplier = gameState.productionMultiplier || 1;
         this.activeMultipliers = gameState.activeMultipliers || [];
-        this.ores = { ...this.ores, ...gameState.ores };
+        this.restoreMineSettings(gameState.mineSettings);
+        this.minePanel.reset();
+        for (const { type } of this.oreTypes) {
+          const saved = gameState.ores?.[type];
+          const count = this.normalizeOreCount(saved?.count);
+          const keep = this.normalizeOreCount(saved?.keep);
+          const average = saved?.average;
+          const bought = this.normalizeOreCount(saved?.bought);
+          const valid = bought > 0 && bought <= count && Number.isFinite(average)
+            && average > 0 && Number.isFinite(average * bought);
+          this.ores[type] = { count, keep: Number.isSafeInteger(keep) ? keep : 0,
+            bought: valid ? bought : 0, average: valid ? average : 0 };
+        }
 
         // Ore fiyatları ve geçmişini yükle
         if (gameState.oreTypePrices) {
@@ -8841,7 +8600,6 @@
           this.currentBakeryName;
         this.updateOreList();
         this.updateIngredientList();
-        this.updateMarketDisplay();
         this.updateQuestDisplay();
         this.updateDisplay();
         this.showUpgrades();
@@ -9290,7 +9048,7 @@
               string(o.type) &&
               positive(o.price) &&
               fields(o, {
-                priceHistory: (h) => array(positive)(h) && h.length <= 20,
+                priceHistory: (h) => array(positive)(h) && h.length <= 30,
                 trend: (t) => number(t) && t >= -1 && t <= 1,
               }),
           ),
