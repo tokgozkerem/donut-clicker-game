@@ -207,7 +207,6 @@
       this._loadedPrimarySave = undefined;
       this._saveTimer = null;
       this._saveDeadline = 0;
-      this._lastSaveTime = 0;
       this._storageWarnings = new Set();
       this.bakeryNames = [
         "Snowfall Crust",
@@ -7956,13 +7955,13 @@
       window.addEventListener("pageshow", event => {
         if (event.persisted) acquire();
       });
+      let savedWhileHidden = false;
       const checkpoint = () => {
         if (!navigator.locks && !this._loadedPrimarySave && !this.totalClicks &&
             !this.totalDonutsEarned && !this.donutCoin.count && !this._saveTimer) return;
         // visibilitychange and pagehide commonly arrive together.
-        if (this._saveTimer === null && Date.now() - this._lastSaveTime < 1000)
-          return;
-        this.saveGame({ silent: true });
+        if (savedWhileHidden && this._saveTimer === null) return;
+        savedWhileHidden = this.saveGame({ silent: true });
       };
       const transition = (hidden) => {
         // Suppress simulation-originated DOM writes on both sides of settlement.
@@ -7971,6 +7970,7 @@
         if (!hidden) this.resumePresentation();
       };
       const show = () => {
+        savedWhileHidden = false;
         if (document.visibilityState === "hidden") transition(true);
         else if (this._presentationSuspended) transition(false);
         else this.setTimeVisibility(false);
@@ -8136,7 +8136,6 @@
           return false;
         }
         if (secureData === primary.value) {
-          this._lastSaveTime = Date.now();
           if (!silent) this.showGameSaved();
           return true;
         }
@@ -8160,7 +8159,6 @@
         this._loadedPrimarySave = secureData;
         document.getElementById("save-warning").hidden = true;
         this._storageWarnings.delete("storage");
-        this._lastSaveTime = Date.now();
         if (!silent) this.showGameSaved();
         return true;
       } catch (error) {
@@ -12486,17 +12484,6 @@
     }
 
     setupPreferences() {
-      const ads = document.getElementById("allow-ads");
-      ads.checked = document.documentElement.classList.contains("allow-ads");
-      ads.onchange = () => {
-        try {
-          localStorage.setItem("allowAds", String(ads.checked));
-          if (this.saveGame({silent: true}) || !ads.checked) location.reload();
-        } catch {
-          ads.checked = !ads.checked;
-          this.showNotification("Browser storage unavailable.");
-        }
-      };
       const shop = document.getElementById("coin-shop");
       const render = () => {
         const {chocolate, equipped} = this.donutCoin;

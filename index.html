@@ -108,12 +108,19 @@
     <link rel="preload" as="image" href="img/donut5.webp" type="image/webp" />
 
     <script>
-      // Third-party scripts are loaded only after explicit opt-in in Settings.
+      // Honor explicit refusals from the former Settings checkbox.
       try {
-        if (localStorage.getItem("allowAds") === "true") {
+        if (localStorage.getItem("allowAds") !== "false") {
           document.documentElement.classList.add("allow-ads");
           window.dataLayer = window.dataLayer || [];
           function gtag() { window.dataLayer.push(arguments); }
+          // A consent management platform can update these defaults.
+          gtag("consent", "default", {
+            ad_storage: "denied",
+            ad_user_data: "denied",
+            ad_personalization: "denied",
+            analytics_storage: "denied",
+          });
           gtag("js", new Date());
           gtag("config", "AW-16768983418");
           for (const src of [
@@ -122,12 +129,15 @@
           ]) {
             const script = document.createElement("script");
             script.src = src;
+            if (src.includes("adsbygoogle.js")) {
+              script.onerror = () => document.documentElement.classList.remove("allow-ads");
+            }
             script.async = true;
             script.crossOrigin = "anonymous";
             document.head.append(script);
           }
         }
-      } catch { /* No storage means no consent. */ }
+      } catch { /* Skip tags if the previous preference cannot be read. */ }
     </script>
   </head>
   <body>
@@ -298,9 +308,6 @@
           </div>
           <div class="game-preferences">
             <button id="coin-shop"></button>
-            <label><input id="allow-ads" type="checkbox" />
-              Allow Google ads and measurement (cookies and device data). Changing this reloads the game.
-            </label>
           </div>
           <div class="settings-section auto-buyer-section">
             <h3>Auto-Buyer</h3>
@@ -1702,6 +1709,6 @@
     <script defer src="factory-panel.js?v=1.8.0.2"></script>
     <script defer src="production-panel.js?v=1.8.0"></script>
     <script defer src="mine-panel.js?v=1.8.1"></script>
-    <script defer src="script.js?v=1.8.1"></script>
+    <script defer src="script.js?v=1.8.2"></script>
   </body>
 </html>

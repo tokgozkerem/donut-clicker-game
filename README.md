@@ -121,7 +121,11 @@ The game saves every 30 seconds during active play and when the page is hidden.
 On browsers with Web Locks, only one tab can write a save. If another tab owns
 the save, close it and reload the tab you want to use. The previous valid snapshot
 is kept for recovery. Reset clears both snapshots.
-Google ads and measurement are opt-in through Settings.
+
+AdSense and the Google Ads tag load unless a player previously opted out or
+storage is unavailable. Google tag consent defaults to denied. Configure a
+Google-certified consent management platform in AdSense for regions requiring
+consent and verify its consent updates before publishing.
 
 ## Optional private API
 
