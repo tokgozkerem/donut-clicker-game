@@ -376,7 +376,7 @@ body {
   border-radius: 50%;
   background-size: cover;
   cursor: pointer;
-  transition: transform 0.2s ease-in-out;
+  transition: transform 90ms ease-out;
   z-index: 1;
   pointer-events: auto;
   margin-top: 43px;
@@ -385,6 +385,7 @@ body {
   transform: scale(1.04);
 }
 #donut:active {
+  transition-duration: 45ms;
   transform: scale(0.97);
 }
 
@@ -835,26 +836,23 @@ button {
 }
 
 /* Donut düşme animasyonunun genel özellikleri */
+.falling-donut,
+.plus-one {
+  position: fixed;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  opacity: 0;
+}
 .falling-donut {
-  position: absolute;
-  animation-duration: 0.9s;
-  animation-timing-function: ease-out;
-  animation-fill-mode: forwards;
   width: 40px;
   height: 40px;
-  pointer-events: none;
-  opacity: 1;
 }
-
-/* Plus One Animation */
 .plus-one {
-  position: absolute;
   font-size: 20px;
-  color: #ffffff;
+  color: #fff;
   font-weight: bold;
-  opacity: 1;
-  pointer-events: none;
-  animation: rise 4s ease-out forwards;
+  white-space: nowrap;
 }
 
 #prestigeBarContainer {
@@ -5032,17 +5030,6 @@ h3::after {
   }
 }
 
-@keyframes rise {
-  0% {
-    transform: translateY(0);
-    opacity: 1;
-  }
-  100% {
-    transform: translateY(-400px);
-    opacity: 0;
-  }
-}
-
 /* Donut Bounce Effect */
 @keyframes bounce {
   0% {
@@ -5055,64 +5042,6 @@ h3::after {
     transform: scale(1);
   }
 }
-@keyframes bounceLeft {
-  0% {
-    transform: translate(0, 0) rotate(0deg);
-    opacity: 1;
-  }
-  30% {
-    transform: translateX(calc(-1 * var(--horizontalDistance)))
-      translateY(-15px) rotate(15deg); /* Sol yukarıya doğru zıplama */
-    opacity: 1;
-  }
-  100% {
-    transform: translateX(calc(-1 * var(--horizontalDistance))) translateY(10px)
-      rotate(45deg); /* Sonra aşağı düşme */
-    opacity: 0; /* Tamamen görünmez */
-  }
-}
-
-@keyframes bounceRight {
-  0% {
-    transform: translate(0, 0) rotate(0deg);
-    opacity: 1;
-  }
-  30% {
-    transform: translateX(var(--horizontalDistance)) translateY(-15px)
-      rotate(-15deg); /* Sağ yukarıya doğru zıplama */
-    opacity: 1;
-  }
-  100% {
-    transform: translateX(var(--horizontalDistance)) translateY(10px)
-      rotate(-45deg); /* Sonra aşağı düşme */
-    opacity: 0; /* Tamamen görünmez */
-  }
-}
-
-@keyframes bounceUp {
-  0% {
-    transform: translate(0, 0) rotate(0deg);
-    opacity: 1;
-  }
-  30% {
-    transform: translateY(-20px) rotate(10deg); /* Direkt yukarı zıplama */
-    opacity: 1;
-  }
-  100% {
-    transform: translateY(10px) rotate(30deg); /* Sonra aşağı düşme */
-    opacity: 0; /* Tamamen görünmez */
-  }
-}
-
-.falling-donut {
-  position: absolute;
-  animation-timing-function: cubic-bezier(0.32, 0, 0.67, 1);
-  pointer-events: none;
-  backface-visibility: hidden;
-  transform-style: preserve-3d;
-  will-change: transform, opacity;
-}
-
 @keyframes jump {
   0%,
   100% {

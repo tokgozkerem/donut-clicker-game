@@ -1073,8 +1073,6 @@
       this.lastSlowUiUpdateTime = 0;
       this.lastFarmUiUpdateTime = 0;
       this.lastTimerUiUpdateTime = 0;
-      this.lastCounterUiUpdateTime = 0;
-      this.preciseCounterUpdateInterval = this.isMobile ? 180 : 120;
       this.gameLoopHandle = null;
 
       // Quest menüsü için cache
@@ -1121,21 +1119,11 @@
       this.comboActive = false;
       this.comboMultiplier = 1.1; // %10 bonus
       this.comboTimeout = null;
-      this.comboDonutImages = [
-        "donut.webp",
-        "donut6.webp",
-        "donut7.webp",
-        "donut8.webp",
-        "donut5.webp",
-      ];
+      this.comboDonutImages = ["donut", "donut6", "donut7", "donut8", "donut5"];
       this.fallingDonutInterval = null;
       this.lastClickSuccess = false;
 
       this.autoCatcherConfig = {
-        enabled: false,
-        chance: 0.2,
-        minCatchDelay: 100,
-        maxCatchDelay: 500,
         catchQueue: new Set(), // Yakalanacak donutları takip et
         processingInterval: null,
       };
@@ -1164,8 +1152,10 @@
         multiplierCount: -1,
       };
       this.renderFrameCount = 0;
-      this.activeAnimationElements = 0;
-      this.MAX_ANIMATION_ELEMENTS = 40; // Don't allow more than 40 animation nodes at once
+      this.nextClickTime = 0;
+      this.nextEffectTime = 0;
+      this.clickEffects = [];
+      this.reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
       this.timeState = this.createTimeState(Date.now());
       this._timeMonotonic = performance.now();
       this._settlingTime = false;
@@ -1260,11 +1250,7 @@
       this.startGameLoop();
 
       // Event listener'ları optimize et
-      this.handleDonutClickBound = this._throttle(
-        this.handleDonutClick.bind(this),
-        50,
-      );
-      this.donut.addEventListener("click", this.handleDonutClickBound);
+      this.donut.addEventListener("click", (event) => this.handleDonutClick(event));
 
       // Store item hover olayını optimize et
       document.querySelectorAll(".store-item").forEach((storeItem) => {
@@ -1534,7 +1520,9 @@
     }
 
     flushDisplay() {
-      if (!this.canPresent() || !this._hudDirty) return;
+      if (!this.canPresent()) return;
+      if (this._counterDirty) this.renderDonutCount();
+      if (!this._hudDirty) return;
       const now = performance.now();
       if (
         !this._hudImmediate &&
@@ -1546,6 +1534,14 @@
       this.lastHudUpdateTime = now;
       this._actualUpdateDisplay();
     }
+    renderDonutCount() {
+      this._counterDirty = false;
+      const count = Math.floor(this.donutCount);
+      if (this.lastUpdateValues.donutCount === count) return;
+      setTextIfChanged(this.domCache.get("counter"), `${this.formatNumber(count, "count")} donuts`);
+      this.lastUpdateValues.donutCount = count;
+    }
+
     _actualUpdateDisplay() {
       if (!this.canPresent()) return;
       return this.withProductionSnapshot(() => {
@@ -1564,21 +1560,9 @@
           this.updateStoreVisibility();
         }
 
-        const counter = this.domCache.get("counter");
+        this.renderDonutCount();
         const perSecondDisplay = this.domCache.get("perSecondDisplay");
-        if (!counter || !perSecondDisplay) return;
-
-        // Donut sayısı güncelleme (sadece değiştiyse)
-        const currentDonutCount = Math.floor(this.donutCount);
-        const shouldUpdateCounter =
-          this.lastUpdateValues.donutCount !== currentDonutCount;
-
-        if (shouldUpdateCounter) {
-          const formattedDonuts = this.formatNumber(currentDonutCount, "count");
-          setTextIfChanged(counter, `${formattedDonuts} donuts`);
-          this.lastUpdateValues.donutCount = currentDonutCount;
-          this.lastCounterUiUpdateTime = now;
-        }
+        if (!perSecondDisplay) return;
 
         // Per second güncelleme
         const currentPerSecond = Math.floor(this.totalPerSecond * 10) / 10;
@@ -1871,8 +1855,9 @@
       const { active, power } = this.network.state;
       let flatCPS = 0;
       let nonCursorCount = 0;
-      for (const [key, item] of Object.entries(this.items)) {
-        if (key !== "cursor") nonCursorCount += this.economicNumber(item.count);
+      const recipes = Object.values(this.recipes);
+      for (const key in this.items) {
+        if (key !== "cursor") nonCursorCount += this.economicNumber(this.items[key].count);
       }
       const dynamicClickBonus = this.upgrades.cursor.some(
         (u) => u?.purchased && u.specialEffect === "dynamicBoost",
@@ -1884,7 +1869,7 @@
         const baseRate = this.economicNumber(this.baseItemProductions[key]);
         const upgradeMultiplier = this.getBuildingUpgradeMultiplier(key);
         // Recipe percentages add locally, then multiply the upgraded building rate.
-        const recipeBonus = this.getRecipeProductionBonusForBuilding(key);
+        const recipeBonus = this.getRecipeProductionBonusForBuilding(key, recipes);
         const standardRate = baseRate * upgradeMultiplier * (1 + recipeBonus);
         const special = active?.target === key ? window.DonutNetwork.specials[active.id].bonus : 0;
         const energy = power === key ? 0.08 : 0;
@@ -2264,12 +2249,8 @@
       this.accumulatedTime = 0;
       if (hidden) {
         this.stopFallingDonuts();
-        this.stopAutoCatcher();
-        clearTimeout(this.comboTimeout);
-        this.lastClickSuccess = false;
       } else if (this.comboActive) {
         this.startFallingDonuts();
-        this.startAutoCatcher();
       }
     }
 
@@ -5332,7 +5313,7 @@
 
     getClickBreakdown(now = this.getProductionQueryTime()) {
       const production = this.getProductionBreakdown(now);
-      const cursorMultiplier = this.getBuildingUpgradeMultiplier("cursor");
+      const cursorMultiplier = production.buildings.cursor.upgradeMultiplier;
       let clickUpgradeCount = 0;
       let cpsClickFraction = 0;
       for (const upgrade of this.upgrades.nonItemUpgrades || []) {
@@ -5370,6 +5351,11 @@
       return this.getProductionBreakdown().effectiveCPS;
     }
     handleDonutClick(event) {
+      // Allow one early click to absorb input jitter, keeping 20/s sustained.
+      const now = performance.now();
+      if (now < this.nextClickTime - 50) return;
+      this.nextClickTime = Math.max(now, this.nextClickTime) + 50;
+
       this.settleBeforeMutation();
       this.hasDonutClicked = true; // İlk tıklamada true olur
       this.totalClicks++;
@@ -5381,46 +5367,18 @@
       this.creditDonuts(clickValue);
       this.lastClickValue = clickValue;
 
-      // Görsel ve ses efektlerini çalıştır
-      if (this.activeAnimationElements < this.MAX_ANIMATION_ELEMENTS) {
-        this.activeAnimationElements++;
-        const plusOne = document.createElement("div");
-        plusOne.className = "plus-one";
-        plusOne.textContent = `+${this.formatNumber(clickValue, "count")}`;
-        plusOne.style.left = `${event.clientX}px`;
-        plusOne.style.top = `${event.clientY}px`;
-
-        document.body.appendChild(plusOne);
-        setTimeout(() => {
-          document.body.removeChild(plusOne);
-          this.activeAnimationElements--;
-        }, 1000);
-
-        this.createFallingDonut(event.clientX, event.clientY);
-      }
-
       this.playRandomClickSound();
-
-      // checkQuestProgress'i throttle et ve sadece clicks tipindeki görevler için çağır
-      if (!this._clickQuestTimeout) {
-        this._clickQuestTimeout = setTimeout(() => {
-          this._clickQuestTimeout = null;
-          // Sadece tıklama ile ilgili görevleri kontrol et
-          this.checkClickQuests();
-        }, 250);
+      if (!this.reducedMotion.matches && now >= this.nextEffectTime) {
+        this.nextEffectTime = now + 120;
+        this.showClickEffect(event.clientX, event.clientY, clickValue);
       }
 
-      this.updateDisplay();
-
-      this.updateTitleWithDonuts(); // Her tıklamadan sonra başlık güncellenir
+      // The game loop settles quests every 120/180 ms. Only the count needs
+      // next-frame feedback. Leave the shop and production on the HUD budget.
+      this._counterDirty = true;
+      this.updateDisplay(false);
     }
 
-    // Check click-related quests (optimized for click events)
-    checkClickQuests() {
-      // Check dynamic quests that are click-based
-      this.checkDynamicQuestProgress();
-      // Click milestones are checked in the main checkMilestoneProgress
-    }
     showUpgrades() {
       if (!this.canPresent()) return;
       const upgradeList = document.getElementById("upgrade-list");
@@ -5489,10 +5447,12 @@
 
           upgradeDiv.innerHTML = `<img src="img/${upgrade.img}" alt="${upgrade.name}" />`;
         }
+        existingUpgrades.delete(`${key}:${index}`);
         upgradeDiv.classList.toggle("insufficient-funds", this.donutCount < upgrade.cost);
         const current = upgradeList.children[position];
         if (current !== upgradeDiv) upgradeList.insertBefore(upgradeDiv, current || null);
       });
+      for (const stale of existingUpgrades.values()) stale.remove();
     }
     getBulkPricePreview(key, amount = this.purchaseAmount) {
       const item = this.items[key];
@@ -5653,12 +5613,6 @@
         this.donutCount -= upgrade.cost;
         upgrade.purchased = true;
 
-        if (itemKey === "nonItemUpgrades") {
-          if (upgrade.specialEffect === "automation") {
-            this.autoCatcherEnabled = true;
-          }
-        }
-
         // Her upgrade sonrası click value'yu yeniden hesapla
         this.clickValue = this.calculateClickValue();
 
@@ -5736,10 +5690,10 @@
       return `Requires at least 1 ${targetBuildingName}.`;
     }
 
-    getRecipeProductionBonusForBuilding(buildingKey) {
+    getRecipeProductionBonusForBuilding(buildingKey, recipes = Object.values(this.recipes)) {
       let totalBonus = 0;
 
-      Object.values(this.recipes).forEach((recipe) => {
+      recipes.forEach((recipe) => {
         const effect = recipe.effects?.[buildingKey];
         if (!effect || !recipe.craftCount) return;
 
@@ -7115,55 +7069,39 @@
       const randomIndex = Math.floor(Math.random() * this.clickSounds.length);
       this.clickSounds[randomIndex].play();
     }
-    createFallingDonut(x, y) {
-      const images = ["donutNew.webp", "donut5.webp", "chocoDonut.webp"];
-      const randomImage = images[Math.floor(Math.random() * images.length)];
-
-      // Önbellekten resmi al veya yeni oluştur
-      let fallingDonut;
-      if (this.imageCache.has(randomImage)) {
-        fallingDonut = this.imageCache.get(randomImage).cloneNode();
-      } else {
-        fallingDonut = new Image();
-        fallingDonut.src = `img/${randomImage}`;
-        this.imageCache.set(randomImage, fallingDonut.cloneNode());
+    showClickEffect(x, y, value) {
+      // Seven pairs cover 800 ms at one effect per 120 ms. Keep nodes mounted
+      // and move them with transforms so playback never reflows the page.
+      let pair = this.clickEffects.length === 7 ? this.clickEffects.shift() : null;
+      if (!pair) {
+        const label = document.createElement("div");
+        label.className = "plus-one";
+        label.setAttribute("aria-hidden", "true");
+        const donut = new Image();
+        donut.className = "falling-donut";
+        donut.alt = "";
+        const images = ["donutNew", "donut5", "chocoDonut"];
+        donut.src = `img/${images[this.clickEffects.length % images.length]}-128.webp`;
+        document.body.append(label, donut);
+        pair = { label, donut };
       }
-
-      fallingDonut.classList.add("falling-donut");
-
-      fallingDonut.style.left = `${x}px`;
-      fallingDonut.style.top = `${y}px`;
-
-      const randomAnimation = this.getRandomAnimation();
-      const horizontalDistance = this.getRandomDistance();
-      const animationDuration = Math.random() * 0.5 + 0.5;
-
-      fallingDonut.style.animationName = randomAnimation;
-      fallingDonut.style.animationDuration = `${animationDuration}s`;
-      fallingDonut.style.setProperty(
-        "--horizontalDistance",
-        `${horizontalDistance}px`,
-      );
-
-      fallingDonut.style.animationTimingFunction = "ease-in-out";
-      fallingDonut.style.animationRotation = `${Math.random() * 360}deg`;
-
-      this.activeAnimationElements++; // Increment for the donut itself
-      document.body.appendChild(fallingDonut);
-
-      setTimeout(() => {
-        document.body.removeChild(fallingDonut);
-        this.activeAnimationElements--;
-      }, animationDuration * 1000);
+      this.clickEffects.push(pair);
+      const { label, donut } = pair;
+      setTextIfChanged(label, `+${this.formatNumber(value, "count")}`);
+      const origin = `translate(${x}px, ${y}px)`;
+      label.animate([
+        { transform: origin, opacity: 1 },
+        { transform: `${origin} translateY(-100px)`, opacity: 0 },
+      ], { duration: 800, easing: "ease-out" });
+      const direction = Math.floor(Math.random() * 3) - 1;
+      const dx = direction * (10 + Math.random() * 20);
+      donut.animate([
+        { transform: origin, opacity: 1 },
+        { transform: `${origin} translate(${dx}px, -18px) rotate(15deg)`, opacity: 1, offset: 0.3 },
+        { transform: `${origin} translate(${dx}px, 10px) rotate(45deg)`, opacity: 0 },
+      ], { duration: 500 + Math.random() * 300, easing: "ease-in-out" });
     }
-    getRandomAnimation() {
-      const animations = ["bounceLeft", "bounceRight", "bounceUp"];
-      const randomIndex = Math.floor(Math.random() * animations.length);
-      return animations[randomIndex];
-    }
-    getRandomDistance() {
-      return Math.floor(Math.random() * 20) + 10;
-    }
+
     restoreTimeState(saved) {
       const now = Date.now();
       if (saved.timeState) this.timeState = { ...saved.timeState };
@@ -7341,9 +7279,8 @@
     updateTitleWithDonuts() {
       if (!this.canPresent()) return;
       if (!this.hasDonutClicked) return;
-      document.title = `${this.formatNumber(
-        this.donutCount,
-      )} donuts - Donut Clicker`;
+      const title = `${this.formatNumber(this.donutCount)} donuts - Donut Clicker`;
+      if (document.title !== title) document.title = title;
     }
 
     updateStatsDisplay() {
@@ -12234,16 +12171,10 @@
     toggleComboMode() {
       this.comboActive = !this.comboActive;
 
-      if (this.comboActive) {
-        this.startFallingDonuts();
-        this.startAutoCatcher(); // Auto catcher'ı başlat
-        document.getElementById("combos").classList.add("active-combo");
-        this.showUpgrades();
-      } else {
-        this.stopFallingDonuts();
-        this.stopAutoCatcher(); // Auto catcher'ı durdur
-        document.getElementById("combos").classList.remove("active-combo");
-      }
+      if (this.comboActive) this.startFallingDonuts();
+      else this.stopFallingDonuts();
+      document.getElementById("combos").classList.toggle("active-combo", this.comboActive);
+      this.showUpgrades();
     }
 
     startFallingDonuts() {
@@ -12256,6 +12187,10 @@
     }
 
     stopFallingDonuts() {
+      this.stopAutoCatcher();
+      clearTimeout(this.comboTimeout);
+      this.comboTimeout = null;
+      this.lastClickSuccess = false;
       if (this.fallingDonutInterval) {
         clearInterval(this.fallingDonutInterval);
         this.fallingDonutInterval = null;
@@ -12267,8 +12202,7 @@
     }
 
     createComboDonut() {
-      if (document.visibilityState === "hidden" || this.timeState.inactive)
-        return;
+      if (!this.comboActive || !this.canPresent()) return;
       const donut = document.createElement("div");
       donut.className = "combo-donut";
 
@@ -12284,7 +12218,7 @@
       const randomX = Math.random() * (containerRect.width - 40);
 
       donut.style.cssText = `
-        background-image: url(img/${randomImage});
+        background-image: url(img/${randomImage}-128.webp);
         left: ${randomX}px;
         top: -50px; /* Ekranın üstünden başlasın */
         transform: rotate(${randomRotation}deg);
@@ -12302,6 +12236,7 @@
         const randomChance = Math.random();
         if (randomChance <= autoCatcherUpgrade.multiplier) {
           this.autoCatcherConfig.catchQueue.add(donut);
+          this.startAutoCatcher();
         }
       }
 
@@ -12340,9 +12275,7 @@
     processAutoCatchQueue() {
       if (document.visibilityState === "hidden" || this.timeState.inactive)
         return;
-      if (this.autoCatcherConfig.catchQueue.size === 0) return;
-
-      const now = performance.now();
+      if (!this.autoCatcherConfig.catchQueue.size) return this.stopAutoCatcher();
 
       for (const donut of this.autoCatcherConfig.catchQueue) {
         // Donut hala DOM'da mı kontrol et
@@ -12366,10 +12299,8 @@
     }
 
     catchFallingDonut(donut) {
-      if (document.visibilityState === "hidden" || this.timeState.inactive)
-        return;
+      if (!this.comboActive || !donut.isConnected || !this.canPresent()) return;
       this.settleBeforeMutation();
-      if (!donut || !donut.parentElement) return;
 
       let clickValue = this.calculateClickValue();
       if (this.lastClickSuccess) {
