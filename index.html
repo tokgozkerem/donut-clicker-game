@@ -98,7 +98,7 @@
     />
 
     <!-- CSS -->
-    <link rel="stylesheet" href="styles.css?v=1.8.3" />
+    <link rel="stylesheet" href="styles.css?v=1.8.4" />
     <link rel="stylesheet" href="production-panel.css?v=1.8.0.2" />
     <link rel="stylesheet" href="store-visibility.css?v=1.4.4" />
 
@@ -807,6 +807,7 @@
             <span>Total ore<b id="oreCount">0</b></span>
             <span>Stock value<b id="mine-value">0</b></span>
           </div>
+          <div id="mine-stock" role="group" aria-label="Ore inventory"></div>
           <div id="mine-event" hidden></div>
           <div class="mine-head">
             <strong>Ore Market</strong>
@@ -820,7 +821,7 @@
                 <button id="closeMarketGuide" aria-label="Close market guide">&times;</button>
               </div>
               <p>Each worker mines 5 ore per 60 production seconds. Events can boost output or influence prices without guaranteeing a gain.</p>
-              <p>Arrows show the last cycle. Each chart shows up to 30 quotes on the same percentage scale. The dashed line marks base value. Hover or touch the chart to inspect a quote.</p>
+              <p>Arrows show the last cycle. Each chart fits its last 30 quotes. The scale shows percentages relative to the dashed base line. Compare percentages across ores, as scales vary. Hover or touch the chart to inspect a quote.</p>
               <p>Prices tend toward base over time. Base follows permanent progress when stock is empty. Older outlying prices are sell-only until they recover.</p>
               <p>Buy costs one trade per unit. Any sale costs one trade. Max buys as many as your balance and trades allow, or sells all available units of the selected ore.</p>
               <p>Factory protection keeps pinned materials and automatic line reserves. Set Keep for a minimum of your own. Sales respect the higher amount.</p>
@@ -1708,7 +1709,7 @@
     <script defer src="production-network.js?v=1.8.1"></script>
     <script defer src="factory-panel.js?v=1.8.0.2"></script>
     <script defer src="production-panel.js?v=1.8.0"></script>
-    <script defer src="mine-panel.js?v=1.8.2"></script>
+    <script defer src="mine-panel.js?v=1.8.4"></script>
     <script defer src="script.js?v=1.8.3"></script>
   </body>
 </html>

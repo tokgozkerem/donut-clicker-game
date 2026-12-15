@@ -45,6 +45,12 @@ const root = path.resolve(__dirname, "..");
       g.restoreMineSettings({event:"Gold Rush",left:3});
       g.minePanel.render();
     });
+    const checkInventory = async () => {
+      const expected = await page.evaluate(() => _game.oreTypes.map(o =>
+        _game.ores[o.type].count.toLocaleString("en-US")));
+      assert.deepEqual(await page.locator("#mine-stock b").allTextContents(),expected);
+    };
+    await checkInventory();
     await page.waitForTimeout(600);
     for(const [width,height] of [[1366,850],[390,844],[320,568]]) {
       await page.setViewportSize({width,height});
@@ -55,12 +61,14 @@ const root = path.resolve(__dirname, "..");
     await page.click("#marketGuideBtn");
     assert(await page.isVisible("#marketGuidePanel"));
     await page.click("#closeMarketGuide");
+    assert.equal(await page.locator(".mine-chart g path[d^=M]").count(),8);
     await page.hover('[data-ore-type="Gold"] svg');
-    assert(await page.isVisible('[data-ore-type="Gold"] .mine-chart span'));
+    assert(await page.isVisible('[data-ore-type="Gold"] .mine-tip'));
     await page.click('[data-ore-type="Gold"]');
     await page.click('[data-size="5"]');
     await page.click('#buyBtn');
     assert.deepEqual(await page.evaluate(()=>[_game.orePurchaseLimit,_game.ores.Gold.bought]),[5,5]);
+    await checkInventory();
     await page.click('[data-size="10"]');
     assert(await page.isDisabled("#buyBtn"));
     await page.fill("#mine-keep","3");
@@ -68,6 +76,8 @@ const root = path.resolve(__dirname, "..");
     await page.check("#mine-protect");
     await page.click("#sellAllBtn");
     assert.deepEqual(await page.evaluate(()=>[_game.orePurchaseLimit,_game.ores.Gold.count]),[4,3]);
+    await checkInventory();
+    assert.equal(await page.locator("#mine-stock small:visible").innerText(),"3 held");
     await page.click('[data-size="max"]');
     await page.click('#buyBtn');
     assert(await page.isDisabled("#sellBtn"));

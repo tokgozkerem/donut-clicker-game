@@ -17,6 +17,10 @@
       this.game = game;
       this.root = byId("mine-panel");
       this.rows = game.oreTypes.map((ore, i) => {
+        const stock = document.createElement("div");
+        stock.innerHTML = `<img src="img/${ore.type.toLowerCase()}.webp" alt="">
+          <span>${ore.type}</span><b></b><small hidden></small>`;
+        byId("mine-stock").append(stock);
         const row = document.createElement("button");
         row.className = "market-ore-card";
         row.dataset.oreType = ore.type;
@@ -27,25 +31,46 @@
               <small>${["Low","Medium","High","Very high"][i]} risk</small>
             </span>
           </span>
-          <span class="mine-chart"><svg viewBox="0 0 180 40" preserveAspectRatio="none" aria-hidden="true">
-            <path d="M0 20H180" stroke="currentColor" stroke-dasharray="4 4" opacity=".55"/>
-            <g><path fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
-            <circle r="3" cx="176" fill="currentColor"/></g>
-          </svg><span hidden></span></span>
+          <span class="mine-chart">
+            <span class="mine-axis" aria-hidden="true"><b></b><b></b></span>
+            <svg viewBox="0 0 200 48" preserveAspectRatio="none" aria-hidden="true">
+              <defs><linearGradient id="ore-fill-${i}" x2="0" y2="1">
+                <stop stop-color="currentColor" stop-opacity=".32"/>
+                <stop offset="1" stop-color="currentColor" stop-opacity=".02"/>
+              </linearGradient></defs>
+              <path d="M52 0V48 M100 0V48 M148 0V48" stroke="currentColor" opacity=".12"/>
+              <path class="mine-base" stroke="var(--gold)" stroke-dasharray="4 4" opacity=".7"/>
+              <g>
+                <path fill="url(#ore-fill-${i})"/>
+                <path fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
+                <circle r="3" cx="196" fill="currentColor"/>
+              </g>
+              <path class="mine-cursor" stroke="var(--cream)" opacity=".8"/>
+            </svg>
+            <span class="mine-tip" hidden></span>
+          </span>
           <span class="mine-quote"><span><img src="img/donutMoney.webp" width="15" height="15" alt="Donuts"> <b></b> <em></em></span>
             <small></small></span>`;
         byId("marketList").append(row);
         const chart = row.querySelector(".mine-chart");
         const tip = chart.lastElementChild;
-        const hide = () => tip.hidden = true;
+        const cursor = chart.querySelector(".mine-cursor");
+        const hide = () => {
+          tip.hidden = true;
+          cursor.removeAttribute("d");
+        };
         const inspect = e => {
-          const rect = chart.getBoundingClientRect();
+          const rect = chart.querySelector("svg").getBoundingClientRect();
           const data = ore.priceHistory;
           if (!data.length) return;
-          const x = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
+          const x = Math.min(1, Math.max(0, ((e.clientX - rect.left) / rect.width * 200 - 4) / 192));
           const index = Math.round(x * (data.length - 1));
           const ago = data.length - 1 - index;
-          write(tip, (ago ? "−" + ago + " cycles" : "Now") + " · " + price(game, data[index]));
+          const px = data.length === 1 ? 196 : 4 + 192 * index / (data.length - 1);
+          cursor.setAttribute("d", "M" + px + " 0V48");
+          const when = ago ? ago + (ago === 1 ? " cycle ago" : " cycles ago") : "Now";
+          write(tip, when + " · " + price(game, data[index]) + " · " +
+            percent(data[index] / game.getOreReferencePrice(ore) - 1));
           tip.hidden = false;
           clearTimeout(chart.timeout);
           chart.timeout = setTimeout(hide, 2500);
@@ -59,7 +84,7 @@
             this.render();
           }
         };
-        return { row, ore, chart, tip };
+        return { row, ore, chart, stock, hide };
       });
       this.reset();
       for (const b of byId("mine-sizes").children) b.onclick = () => {
@@ -149,30 +174,33 @@
         write(byId("mine-event"), event.name + " · " + event.text + " · " +
           Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0"));
       }
-      let total = 0, value = 0, scale = 0.1;
-      for (const { ore } of this.rows) {
+      let total = 0, value = 0;
+      for (const { ore, stock } of this.rows) {
         const count = g.ores[ore.type].count;
         total += count;
         value += count * ore.price;
-        const base = g.getOreReferencePrice(ore);
-        for (const p of ore.priceHistory) scale = Math.max(scale, Math.abs(p / base - 1));
+        write(stock.querySelector("b"), count.toLocaleString("en-US"));
+        const held = count - g.availableOre(ore.type);
+        const note = stock.querySelector("small");
+        note.hidden = held === 0;
+        if (held) write(note, g.formatNumber(held) + " held");
       }
-      write(byId("oreCount"), g.formatNumber(total));
+      write(byId("oreCount"), total.toLocaleString("en-US"));
       write(byId("mine-value"), price(g, value));
-      for (const item of this.rows) this.paint(item, scale);
+      for (const item of this.rows) this.paint(item);
       this.order();
     }
 
-    paint(item, scale) {
+    paint(item) {
       const { row, ore, previous, chart } = item;
       const g = this.game;
       const base = g.getOreReferencePrice(ore);
       const count = g.ores[ore.type].count;
       const data = ore.priceHistory;
       row.setAttribute("aria-pressed", ore === this.selected);
-      if (previous?.count === count && previous.data === data && previous.scale === scale &&
+      if (previous?.count === count && previous.data === data &&
           previous.price === ore.price && previous.base === base) return;
-      item.previous = { count, data, scale, price: ore.price, base };
+      item.previous = { count, data, price: ore.price, base };
       write(row.querySelector(".mine-count"), "×" + g.formatNumber(count));
       const change = data.length > 1 ? ore.price / data.at(-2) - 1 : 0;
       const direction = Math.sign(Math.round(change * 1000));
@@ -181,14 +209,25 @@
         (direction > 0 ? "▲ " : direction < 0 ? "▼ " : "") + percent(change));
       write(row.querySelector(".mine-quote small"), "Base " + price(g, base) + " · " + percent(ore.price / base - 1));
       const label = row.querySelector(".mine-quote b");
-      const points = data.map((p, i) => {
-        const x = data.length === 1 ? 176 : 4 + 172 * i / (data.length - 1);
-        return [x, 20 - 16 * (p / base - 1) / scale];
-      });
       const line = chart.querySelector("g");
-      line.firstElementChild.setAttribute("d", points.length ? "M" + points.join(" L") : "");
-      line.lastElementChild.setAttribute("cy", points.at(-1)?.[1] ?? 20);
-      if (previous?.data !== data) item.tip.hidden = true;
+      if (previous?.data !== data || previous.base !== base) {
+        item.hide();
+        // Keep base visible and avoid magnifying tiny changes below one percentage point.
+        const offsets = data.map(p => p / base - 1);
+        const low = Math.floor(Math.min(-0.005, ...offsets) * 200) / 200;
+        const high = Math.ceil(Math.max(0.005, ...offsets) * 200) / 200;
+        const y = offset => 4 + 40 * (high - offset) / (high - low);
+        const points = offsets.map((offset, i) => [
+          offsets.length === 1 ? 196 : 4 + 192 * i / (offsets.length - 1), y(offset)
+        ]);
+        const path = points.length > 1 ? "M" + points.join(" L") : "";
+        write(chart.querySelector(".mine-axis b:first-child"), percent(high));
+        write(chart.querySelector(".mine-axis b:last-child"), percent(low));
+        chart.querySelector(".mine-base").setAttribute("d", "M0 " + y(0) + "H200");
+        line.children[0].setAttribute("d", path ? path + " V48 H4 Z" : "");
+        line.children[1].setAttribute("d", path);
+        line.lastElementChild.setAttribute("cy", points.at(-1)?.[1] ?? y(0));
+      }
       cancelAnimationFrame(item.frame);
       if (previous && previous.price !== ore.price && motion() && previous.base === base) {
         row.animate([{ boxShadow: "inset 0 0 16px var(--move)" }, { boxShadow: "none" }], 450);
@@ -221,7 +260,7 @@
       const pnl = (ore.price - (stock.average || 0)) * (stock.bought || 0);
       write(byId("mine-position"), stock.bought ?
         stock.bought + " bought · Avg " + price(g, stock.average) + " · Open P/L " +
-        (pnl < 0 ? "−" : "+") + price(g, Math.abs(pnl)) : "No open purchases");
+        (pnl < 0 ? "−" : "+") + price(g, Math.abs(pnl)) : "");
       for (const b of byId("mine-sizes").children)
         b.setAttribute("aria-pressed", b.dataset.size === String(this.size));
       const max = this.size === "max";

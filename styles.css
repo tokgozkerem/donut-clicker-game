@@ -2163,10 +2163,33 @@ h3::after {
 #mine-progress {width:100%; height:4px; appearance:none; border:none; accent-color:var(--gold)}
 #mine-progress::-webkit-progress-bar {background:#fff1; border-radius:5px}
 #mine-progress::-webkit-progress-value {background:var(--gold); border-radius:5px}
-.mine-stats {padding:4px 0; border-bottom:1px solid var(--edge); gap:0}
+.mine-stats {gap:0}
+#mine-stock {
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  background:#21110970;
+  border:1px solid var(--edge);
+  border-radius:11px;
+  padding:7px 0;
+}
+#mine-stock div {
+  display:grid;
+  grid-template-columns:auto minmax(0,max-content);
+  justify-content:center;
+  text-align:left;
+  padding:0 6px;
+  column-gap:9px;
+  align-content:center;
+  overflow-wrap:anywhere;
+}
+#mine-stock div + div {border-left:1px solid var(--edge)}
+#mine-stock img {grid-row:1/3; align-self:center; width:32px}
+#mine-stock span {font-size:.77rem}
+#mine-stock b {font-size:1.13rem; line-height:1.25; color:var(--gold)}
+#mine-stock small {grid-column:1/-1; text-align:center; color:#e7cda9}
 .mine-stats span {flex:1; font-size:.8rem; color:#e7cda9; overflow-wrap:anywhere}
 .mine-stats span + span {border-left:1px solid var(--edge)}
-.mine-stats b {display:block; color:var(--cream); font-size:.95rem}
+.mine-stats b {display:inline; margin-left:6px; color:var(--cream); font-size:.95rem}
 #mine-event {background:#fccb721a; color:var(--gold); border-radius:8px; padding:6px; font-weight:600}
 #marketGuidePanel {text-align:left; margin:0; font-size:.82rem}
 #marketGuidePanel p {margin:5px 0}
@@ -2194,11 +2217,26 @@ h3::after {
 .mine-quote img {vertical-align:middle}
 .mine-quote b {font-size:.96rem}
 .mine-quote em {color:var(--move); font-size:.78rem; font-style:normal; white-space:nowrap}
-.mine-chart {position:relative; height:40px; color:var(--move)}
+.mine-chart {
+  position:relative;
+  display:grid;
+  grid-template-columns:5ch minmax(0,1fr);
+  gap:5px;
+  align-items:stretch;
+  height:48px;
+  color:var(--move);
+  background:#160c072e;
+  border-radius:6px;
+  padding:0 4px;
+  min-width:0;
+}
+.mine-axis {display:flex; flex-direction:column; justify-content:space-between; color:#e6caaa; font:11px/1.3 system-ui,sans-serif; text-align:right; align-self:stretch}
+.mine-axis b {font-weight:500}
 .mine-chart svg {width:100%; height:100%; overflow:hidden}
-.mine-chart span {position:absolute; z-index:2; left:50%; transform:translateX(-50%); top:-13px; white-space:nowrap; padding:2px 6px; border-radius:5px; background:#27130d; color:var(--cream); font-size:.75rem; pointer-events:none}
+.mine-chart .mine-tip {position:absolute; z-index:2; left:50%; transform:translateX(-50%); top:-13px; white-space:nowrap; padding:2px 6px; border-radius:5px; background:#27130d; color:var(--cream); font-size:.75rem; pointer-events:none}
 .mine-gain {position:absolute; top:0; left:12px; color:var(--green); text-shadow:0 1px 3px black}
-.mine-order {padding-top:2px}
+.mine-order {position:relative; padding-top:2px}
+#mine-position:empty {display:none}
 #mine-sizes {display:flex; gap:4px}
 #mine-position {text-align:left; margin:2px 0}
 .mine-keep {display:flex; flex-wrap:wrap; gap:6px 15px; margin-bottom:5px}
@@ -2211,7 +2249,21 @@ h3::after {
 #mine-panel #buyBtn {background:#81c78420; color:var(--green); border-color:#81c78466}
 #mine-panel #sellBtn {background:#fd919320; color:var(--salmon); border-color:#fd919366}
 #mine-panel #sellAllBtn {background:linear-gradient(#ffda93,#edb152); color:#402213}
-#mine-receipt {min-height:1.5em; color:var(--gold); font-size:.8rem}
+#mine-receipt:not(:empty) {
+  position:absolute;
+  bottom:100%;
+  left:50%;
+  translate:-50% 0;
+  padding:6px 12px;
+  width:max-content;
+  max-width:90%;
+  background:#28150d;
+  border:1px solid var(--gold);
+  border-radius:9px;
+  color:var(--gold);
+  font-size:.8rem;
+  pointer-events:none;
+}
 @media (max-width:1120px) {
   body:has(#mine-panel:not(.hidden)) .quest-notification {
     top: max(4px, env(safe-area-inset-top));
@@ -2223,10 +2275,15 @@ h3::after {
   #mine-panel {padding:8px; font-size:.8rem; gap:4px}
   .mine-head,.mine-kind,.mine-actions {gap:5px}
   #mine-panel .mine-head strong {font-size:.9rem}
-  #mine-panel .market-ore-card {grid-template-columns: 1fr 1.25fr; gap:0 6px; padding:5px 8px}
-  .mine-kind {grid-row:1 / 3; align-items:center; gap:6px}
+  #mine-panel .market-ore-card {grid-template-columns: 1fr 1.25fr; gap:0 6px; padding:3px 8px}
+  #mine-stock div {display:flex; flex-direction:column; align-items:center; text-align:center; padding:0 2px; min-width:0}
+  #mine-stock img {width:23px}
+  #mine-stock span,#mine-stock small {font-size:.68rem}
+  #mine-stock b {font-size:.93rem; max-width:100%}
+  .mine-stats b {display:block; margin:0}
+  .mine-kind {grid-row:1; align-items:center; gap:6px}
   .mine-kind img {width:26px; height:26px}
-  .mine-chart {grid-column:2; grid-row:2; height:36px}
+  .mine-chart {grid-column:1/-1; grid-row:2; height:39px; margin-top:2px}
   .mine-quote {grid-column:2; grid-row:1}
   .mine-quote b,.mine-stats b {font-size:.83rem}
   .mine-stats span,.market-ore-card small,.mine-next,.mine-quote em,.mine-keep {font-size:.7rem}
@@ -2234,9 +2291,9 @@ h3::after {
   .mine-keep {gap:0 8px}
   #mine-panel #mine-keep {width:54px}
   .mine-head>img {width:24px; height:24px}
-  .mine-chart span {left:auto; right:0; transform:none}
+  .mine-chart .mine-tip {font-size:.7rem}
   .mine-kind>span {text-align:left}
-  .mine-count {display:block}
+  .mine-count {display:inline}
   #mine-panel #mine-selected {font-size:.82rem}
   #mine-panel .mine-actions button {min-height:44px}
   #mine-panel .mine-keep input[type=number] {font-size:16px}
