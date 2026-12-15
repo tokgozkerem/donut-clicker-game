@@ -2112,8 +2112,6 @@ h3::after {
    ======================================== */
 
 #footer-container:has(#mine-panel:not(.hidden)) {
-  width: min(740px, 100%);
-  left: max(0px, 50% - 370px);
   max-height: 92vh;
   max-height: 92dvh;
   background: linear-gradient(160deg, #46291afc, #2c1810fc 65%);

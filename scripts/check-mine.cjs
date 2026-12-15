@@ -52,8 +52,13 @@ const root = path.resolve(__dirname, "..");
     };
     await checkInventory();
     await page.waitForTimeout(600);
-    for(const [width,height] of [[1366,850],[390,844],[320,568]]) {
+    for(const [width,height] of [[1430,707],[1366,850],[1025,768],[820,1180],[390,844],[320,568]]) {
       await page.setViewportSize({width,height});
+      if (width > 1024) {
+        const panel = await page.locator("#footer-container").boundingBox();
+        assert(Math.abs(panel.width - width * 0.56) < 1);
+        assert(Math.abs(panel.x - width * 0.22) < 1);
+      }
       if(process.env.MINE_SCREENSHOTS)
         await page.screenshot({path:process.env.MINE_SCREENSHOTS + "/mine-"+width+".png"});
       assert(await page.locator("#mine-panel").evaluate(p => p.scrollWidth <= p.clientWidth));
