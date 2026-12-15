@@ -98,7 +98,7 @@
     />
 
     <!-- CSS -->
-    <link rel="stylesheet" href="styles.css?v=1.8.4.1" />
+    <link rel="stylesheet" href="styles.css?v=1.8.4.2" />
     <link rel="stylesheet" href="production-panel.css?v=1.8.0.2" />
     <link rel="stylesheet" href="store-visibility.css?v=1.4.4" />
 
@@ -895,7 +895,9 @@
                   <p>
                     Choose feed for each animal type. Paid feed costs donuts
                     while animals produce. Prices depend on herd size, animal
-                    value and income. Efficient traits lower the cost.
+                    value and income. Efficient traits lower the cost. Net shows
+                    estimated direct sales less feed per second. Premium feed
+                    costs at most 80% of the extra sales it produces.
                     If you run out of donuts, feed switches back to Standard.
                   </p>
                   <ul>
@@ -911,7 +913,10 @@
                   <p>
                     Pick two animals of the same type and start a breeding
                     program. Offspring inherit traits from parents with chance
-                    of mutation. Three programs:
+                    of mutation. Starting reserves a place for the offspring and
+                    locks the feed bonus. The price includes one feed cycle for
+                    both parents when a bonus applies. Base mutations roll 1.5%
+                    rare and 0.5% epic. Three programs:
                   </p>
                   <ul>
                     <li><b>Quick</b> — 30 min, 2 trait slots</li>
@@ -927,7 +932,10 @@
                   <p>
                     Each offer shows stock / required goods. Accepting spends
                     the goods immediately. Rewards arrive automatically when
-                    the timer ends. Cancelling returns 80% of the goods.
+                    the timer ends. Cancelling returns up to 80% of each
+                    good, rounded down to whole units that fit in storage.
+                    Each 10-minute board allows one free reroll and two more
+                    for 1% of your current donuts each.
                   </p>
                   <ul>
                     <li><b>Rush</b> — 3-5 min, small reward</li>
@@ -946,14 +954,18 @@
                 <div class="farm-guide-section">
                   <h4>Collection</h4>
                   <p>
-                    Sell stored goods for donuts. View active buffs and open
-                    crates dropped from selling.
+                    Every 5 manually sold units of the same good earn 3 XP
+                    and a crate roll. Progress carries over between sales.
+                    Sell surplus keeps reserved stock. Automatic sales do
+                    not earn XP or crates.
                   </p>
                 </div>
                 <div class="farm-guide-section">
                   <h4>Care Windows</h4>
                   <p>
-                    Every 12 min, a 90s care window opens (unlocks at FC 10).
+                    At 10 farms, care opens for 90 seconds after a 12-minute wait.
+                    Missed it? For 3 minutes, pet for +10% or spend 0.05% of your
+                    donuts for +15%, each for one cycle.
                     Cycles count separately per owned species; full storage pauses them. Choose:
                   </p>
                   <ul>
@@ -1086,6 +1098,7 @@
             <!-- Collection Tab -->
             <div class="farm-tab-content hidden" data-tab="collection">
               <div class="farm-collection-layout">
+                <small>Every 5 units of the same good sold manually earn 3 XP and a crate roll.</small>
                 <div class="farm-sell-grid" id="farm-sell-grid"></div>
                 <div class="farm-buff-status" id="farm-buff-status">
                   <h4>Active Buffs</h4>
@@ -1098,7 +1111,7 @@
               </div>
             </div>
           </div>
-          <!-- Care Window Overlay -->
+          <!-- Care actions stay available without blocking other tabs. -->
           <div class="farm-care-overlay hidden" id="farm-care-overlay">
             <div class="farm-care-content">
               <h4>Care Window</h4>
@@ -1710,6 +1723,6 @@
     <script defer src="factory-panel.js?v=1.8.0.2"></script>
     <script defer src="production-panel.js?v=1.8.0"></script>
     <script defer src="mine-panel.js?v=1.8.4"></script>
-    <script defer src="script.js?v=1.8.3"></script>
+    <script defer src="script.js?v=1.8.4.2"></script>
   </body>
 </html>

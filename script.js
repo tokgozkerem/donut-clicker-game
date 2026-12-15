@@ -446,6 +446,8 @@
           },
         },
       ];
+      this.farmEpicChance = 0.005;
+      this.farmRareChance = 0.015;
       this.farmBreedPrograms = {
         quick: {
           name: "Quick",
@@ -466,7 +468,7 @@
           duration: 14400,
           costMult: 8,
           traitSlots: 3,
-          rareBonus: 0.1,
+          rareBonus: 0.12,
         },
       };
       this.farmContractNames = {
@@ -2465,7 +2467,7 @@
           bees: "standard",
           pigs: "standard",
         },
-        contracts: { board: [], active: [], lastRefresh: 0, rerollsUsed: 0 },
+        contracts: { board: [], active: [], lastRefresh: 0, rerollsUsed: 0, sequence: 0 },
         breeding: {
           slots: [
             {
@@ -2670,9 +2672,8 @@
       return Math.floor(price);
     }
 
-    getProductionModifier(animalType, includeCare = true) {
+    getProductionModifier(animalType, includeCare = true, feedPlan = this.farmState.feedPlans[animalType]) {
       let mod = 1;
-      const feedPlan = this.farmState.feedPlans[animalType] || "standard";
       if (feedPlan === "ration") mod *= 0.7;
       else if (feedPlan === "premium") mod *= 1.4;
       // Mastery production bonuses
@@ -2839,6 +2840,10 @@
       );
     }
 
+    feedCostFraction(plan) {
+      return plan === "ration" ? 0.005 : plan === "premium" ? 0.02 : 0;
+    }
+
     getFeedCostPerSecond(type, plan = this.farmState.feedPlans[type] || "standard") {
       const def = this.farmAnimalDefs[type];
       const fs = this.farmState;
@@ -2847,7 +2852,7 @@
       if (animals.length === 0) return 0;
 
       // Base cost: flat rate from animal price (meaningful early game)
-      const costPercent = plan === "ration" ? 0.005 : 0.02;
+      const costPercent = this.feedCostFraction(plan);
       const baseCost =
         (def.baseCost * costPercent * animals.length) / def.prodInterval;
 
@@ -2869,7 +2874,14 @@
       // feedDiscount is negative (e.g. -0.10, -0.25), cap at -50%
       feedDiscount = Math.max(feedDiscount, -0.5);
 
-      return Math.max(baseCost, scaledCost) * (1 + feedDiscount);
+      let price = Math.max(baseCost, scaledCost);
+      if (plan === "premium") {
+        // Keep at least 20% of incremental direct-sale income before discounts.
+        const standard = this.getProductionModifier(type, false, "standard");
+        const extra = animals.length * standard * 0.4 * this.getSellPrice(def.good) / def.prodInterval;
+        price = Math.min(price, extra * 0.8);
+      }
+      return price * (1 + feedDiscount);
     }
 
     applyFarmFeedCosts(deltaSeconds, producingSeconds = null) {
@@ -2919,16 +2931,21 @@
     }
 
     updateFarmCareDisplay(now = this.getGameTime()) {
-      if (!this.canPresent() || this.getFarmCount() < 10) return;
-      const window = this.farmState.careWindow;
+      if (!this.canPresent()) return;
       const overlay = document.getElementById("farm-care-overlay");
-      if (overlay) overlay.classList.toggle("hidden", !window.active);
-      if (!window.active) return;
-      const timer = document.getElementById("farm-care-timer");
-      if (timer) {
-        const seconds = Math.max(0, Math.ceil((window.expiresAt - now) / 1000));
-        setTextIfChanged(timer, `${seconds}s remaining`);
-      }
+      if (!overlay) return;
+      const care = this.farmState.careWindow;
+      const late = !care.active;
+      const until = late ? care.lateUntil : care.expiresAt;
+      const visible = this.getFarmCount() >= 10 && until > now;
+      overlay.classList.toggle("hidden", !visible);
+      if (!visible) return;
+      setTextIfChanged(overlay.querySelector("h4"), late ? "Late care" : "Care Window");
+      setTextIfChanged(overlay.querySelector("#farm-care-timer"), Math.ceil((until - now) / 1000) + "s remaining");
+      setTextIfChanged(overlay.querySelector("#care-pet-btn .care-desc"),
+        late ? "+10% · 1 cycle · free" : "+25% · 2 cycles · free");
+      setTextIfChanged(overlay.querySelector("#care-treat-btn .care-desc"),
+        late ? "+15% · 1 cycle · 0.05% donuts" : "+40% · 3 cycles · 0.1% donuts");
     }
 
     performCareAction(action) {
@@ -2938,7 +2955,7 @@
         return false;
       this.tickCareWindow(this.getGameTime());
       const late =
-        !fs.careWindow.active && this.getGameTime() <= fs.careWindow.lateUntil;
+        !fs.careWindow.active && this.getGameTime() < fs.careWindow.lateUntil;
       if (!fs.careWindow.active && !late) return false;
       if (late) {
         // Late actions
@@ -2983,8 +3000,8 @@
       const fs = this.farmState;
       if (this.getFarmCount() < 5) return;
       if (
-        now - fs.contracts.lastRefresh >= 600000 ||
-        fs.contracts.board.length === 0
+        !fs.contracts.lastRefresh ||
+        now - fs.contracts.lastRefresh >= 600000
       ) {
         const previous = fs.contracts.lastRefresh;
         const at =
@@ -3009,6 +3026,45 @@
       }
     }
 
+    nextContractId() {
+      const contracts = this.farmState.contracts;
+      if (!Number.isSafeInteger(contracts.sequence + 1)) contracts.sequence = 0;
+      const prefix = "contract_" + Math.floor(this.getGameTime()) + "_";
+      let id;
+      do {
+        id = prefix + ++contracts.sequence;
+      } while (contracts.board.some(c => c?.id === id) || contracts.active.some(c => c.id === id));
+      return id;
+    }
+
+    restoreFarmContracts() {
+      const contracts = this.farmState.contracts;
+      contracts.board = contracts.board.filter(Boolean);
+      // Keep the first board ID so a legacy stock pin still points to its offer.
+      const used = new Set();
+      for (const contract of [...contracts.board, ...contracts.active]) {
+        if (used.has(contract.id)) contract.id = this.nextContractId();
+        used.add(contract.id);
+      }
+      this.fitFarmOffers();
+    }
+
+    // Only unaccepted offers can change when a legacy board or a lost
+    // storage trait leaves an order larger than the player's capacity.
+    fitFarmOffers() {
+      for (const offer of this.farmState.contracts.board) {
+        let before = 0, after = 0;
+        for (const [good, qty] of Object.entries(offer.requirements)) {
+          const price = this.getSellPrice(good);
+          const units = Math.min(qty, this.getEffectiveStorageCap(good));
+          before += qty * price;
+          after += units * price;
+          offer.requirements[good] = units;
+        }
+        if (after < before) offer.reward.donuts = Math.floor(offer.reward.donuts * (after / before));
+      }
+    }
+
     generateContractBoard() {
       const fc = this.getFarmCount();
       const ml = this.farmState.mastery.level;
@@ -3016,7 +3072,7 @@
       // Rush contracts (2 slots, unlock at FC 5)
       if (fc >= 5) {
         for (let i = 0; i < 2; i++)
-          board.push(this.generateContract("rush", fc, ml));
+          board.push(this.generateContract("rush", fc, ml, i === 0));
       }
       // Standard contracts (3 slots, unlock at FC 10)
       if (fc >= 10) {
@@ -3032,7 +3088,7 @@
       this.farmState.contracts.board = board;
     }
 
-    generateContract(type, fc, ml) {
+    generateContract(type, fc, ml, preferOwned = false) {
       const availableGoods = Object.entries(this.farmAnimalDefs)
         .filter(([, def]) => fc >= def.unlockFC)
         .map(([, def]) => def.good);
@@ -3059,38 +3115,32 @@
         );
       }
 
-      // Pick random goods
-      const shuffled = [...availableGoods].sort(() => this.timeRandom() - 0.5);
-
-      // Roll affixes
-      const maxAffixes = fc >= 100 ? 3 : 2;
-      const affixes = [];
-      for (let i = 0; i < maxAffixes; i++) {
-        if (this.timeRandom() < 0.3 + i * 0.15) continue; // decreasing chance for more affixes
-        const roll = this.timeRandom();
-        let cumulative = 0;
-        for (const affix of this.farmAffixDefs) {
-          cumulative += affix.rarity;
-          if (roll <= cumulative) {
-            if (affix.masteryReq && ml < affix.masteryReq) continue;
-            // Single-good and two-good promises cannot coexist on one contract.
-            if (
-              (affix.id === "focused" && affixes.includes("legendary")) ||
-              (affix.id === "legendary" && affixes.includes("focused"))
-            )
-              break;
-            if (!affixes.includes(affix.id)) {
-              affixes.push(affix.id);
-            }
-            break;
-          }
-        }
+      const owned = new Set(this.farmState.animals.map(a => this.farmAnimalDefs[a.type].good));
+      const producible = availableGoods.filter(good => owned.has(good));
+      const shuffled = preferOwned && producible.length ? producible : availableGoods;
+      for (let i = shuffled.length - 1; i > 0; i--) {
+        const j = Math.floor(this.timeRandom() * (i + 1));
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
       }
 
-      if (affixes.includes("focused")) goodCount = 1;
-      const legendary = this.farmAffixDefs.find((a) => a.id === "legendary");
-      if (affixes.includes("legendary"))
-        goodCount = Math.min(legendary.effect.reqGoods, availableGoods.length);
+      const hasBuff = type === "longhaul" || (type === "standard" && this.timeRandom() < 0.4);
+      const affixes = [];
+      for (let i = 0; i < (fc >= 100 ? 3 : 2); i++) {
+        if (this.timeRandom() < 0.3 + i * 0.15) continue;
+        const eligible = this.farmAffixDefs.filter(a =>
+          !affixes.includes(a.id) && (!a.masteryReq || ml >= a.masteryReq) &&
+          (hasBuff || !(a.effect.buffDurationMult || a.effect.buffStrengthMult)) &&
+          !(a.id === "focused" && affixes.includes("legendary")) &&
+          !(a.id === "legendary" && (shuffled.length < 2 || affixes.includes("focused")))
+        );
+        let roll = this.timeRandom() * eligible.reduce((sum, a) => sum + a.rarity, 0);
+        const choice = eligible.find(a => (roll -= a.rarity) < 0);
+        if (choice) {
+          affixes.push(choice.id);
+          if (choice.effect.singleGood) goodCount = 1;
+          if (choice.effect.reqGoods) goodCount = choice.effect.reqGoods;
+        }
+      }
       const requirements = Object.fromEntries(
         shuffled
           .slice(0, goodCount)
@@ -3114,6 +3164,10 @@
       }
       duration = Math.floor(duration * durationMult);
 
+      // Acceptance spends the entire order at once. Price only deliverable units.
+      for (const good of Object.keys(requirements))
+        requirements[good] = Math.min(requirements[good], this.getEffectiveStorageCap(good));
+
       // Calculate donut reward
       let baseReward = 0;
       for (const [good, qty] of Object.entries(requirements)) {
@@ -3133,17 +3187,16 @@
         }
 
       // Buff reward (standard and longhaul may have buffs)
-      let buffReward = null;
-      if (type === "standard" && this.timeRandom() < 0.4) {
-        buffReward = this.generateBuffReward(ml);
-      } else if (type === "longhaul") {
-        buffReward = this.generateBuffReward(ml);
-      }
+      const buffReward = hasBuff ? this.generateBuffReward(ml) : null;
       if (buffReward) {
         for (const id of affixes) {
           const effect = this.farmAffixDefs.find((a) => a.id === id).effect;
           buffReward.duration *= effect.buffDurationMult || 1;
           const factor = effect.buffStrengthMult || 1;
+          if (buffReward.category === "QOL" || buffReward.category === "EVENT") {
+            buffReward.duration *= factor;
+            continue;
+          }
           buffReward.strength = buffReward.category === "COST"
             ? 1 - (1 - buffReward.strength) * factor
             : buffReward.strength * factor;
@@ -3153,11 +3206,7 @@
       }
 
       const names = this.farmContractNames[type];
-      const id =
-        "contract_" +
-        this.getGameTime() +
-        "_" +
-        Math.floor(this.timeRandom() * 1000);
+      const id = this.nextContractId();
 
       return {
         id,
@@ -3191,6 +3240,7 @@
     acceptContract(contractId, automatic = false) {
       if (!automatic) this.settleBeforeMutation();
       const fs = this.farmState;
+      if (this.getFarmCount() < 5 || fs.contracts.active.some(c => c.id === contractId)) return false;
       if (fs.contracts.active.length >= 2) {
         this.showFarmNotification("Max 2 active contracts!");
         return;
@@ -3250,29 +3300,24 @@
           this.completeContract(contract);
         } catch (e) {
           console.error("[Farm] completeContract error:", e);
-          // Force-remove broken contract
-          fs.contracts.active = fs.contracts.active.filter(
-            (c) => c.id !== contract.id,
-          );
         }
       }
     }
 
+    contractPayout(contract, factor = 1) {
+      const amount = Math.floor(contract.reward.donuts * factor);
+      return this.farmState.mastery.level >= 16 ? Math.floor(amount * 1.1) : amount;
+    }
+
     completeContract(contract) {
       const fs = this.farmState;
-      // Remove from active
-      fs.contracts.active = fs.contracts.active.filter(
-        (c) => c.id !== contract.id,
-      );
+      const index = fs.contracts.active.indexOf(contract);
+      if (index < 0 || contract.elapsed < contract.duration) return false;
+      fs.contracts.active.splice(index, 1);
 
       // Award donuts
-      let donuts = contract.reward.donuts;
-      // Volatile affix
-      if (contract.affixes.includes("volatile")) {
-        donuts = Math.floor(donuts * (0.5 + this.timeRandom() * 1.5));
-      }
-      // Mastery contract reward bonus
-      if (fs.mastery.level >= 16) donuts = Math.floor(donuts * 1.1);
+      const factor = contract.affixes.includes("volatile") ? 0.5 + this.timeRandom() * 1.5 : 1;
+      const donuts = this.contractPayout(contract, factor);
 
       this.creditDonuts(donuts);
       this.showFarmNotification(
@@ -3371,6 +3416,14 @@
       }
     }
 
+    barnOccupancy(type) {
+      const { animals, breeding } = this.farmState;
+      const owned = animals.filter(a => a.type === type);
+      return owned.length + breeding.slots.filter(slot =>
+        slot.active && owned.some(a => a.id === slot.parentA)
+      ).length;
+    }
+
     // --- Animal Purchase ---
     buyAnimal(type) {
       this.settleBeforeMutation();
@@ -3378,8 +3431,8 @@
       if (!def) return;
       if (this.getFarmCount() < def.unlockFC) return;
       const owned = this.farmState.animals.filter((a) => a.type === type);
-      if (owned.length >= 20) {
-        this.showFarmNotification("Max 20 " + def.name + " reached!");
+      if (this.barnOccupancy(type) >= 20) {
+        this.showFarmNotification("No space left for " + def.name + " including expected offspring.");
         return;
       }
       const cost = this.getAnimalCost(type);
@@ -3431,6 +3484,7 @@
       )
         return false;
       fs.animals = fs.animals.filter((a) => a.id !== animalId);
+      this.fitFarmOffers();
       for (const selection of Object.values(this._breedSelection || {})) {
         if (selection.a === animalId) selection.a = null;
         if (selection.b === animalId) selection.b = null;
@@ -3457,7 +3511,7 @@
       const ex = excludeIds || [];
       const roll = this.timeRandom();
       let pool;
-      if (roll < 0.005) {
+      if (roll < this.farmEpicChance) {
         // Epic (0.5% — rareBonus does NOT affect epic chance)
         pool = this.farmTraitDefs.filter(
           (t) => t.rarity === "epic" && !ex.includes(t.id),
@@ -3465,7 +3519,7 @@
         if (pool.length > 0)
           return pool[Math.floor(this.timeRandom() * pool.length)].id;
       }
-      if (roll < 0.015 + rareBonus) {
+      if (roll < this.farmEpicChance + this.farmRareChance + rareBonus) {
         // Rare (1.5% base + rareBonus from program/feed)
         pool = this.farmTraitDefs.filter(
           (t) => t.rarity === "rare" && !ex.includes(t.id),
@@ -3498,30 +3552,31 @@
       return true;
     }
 
-    sellGoods(good) {
+    sellGoods(good, surplusOnly = false) {
       this.settleBeforeMutation();
+      if (!window.DonutNetwork.goods.includes(good)) return;
       const fs = this.farmState;
-      const amount = Math.floor(fs.storage[good] || 0);
-      if (amount <= 0) return;
-      const price = this.getSellPrice(good);
-      const total = amount * price;
+      const amount = surplusOnly ? this.network.available(good) : Math.floor(fs.storage[good]);
+      if (!Number.isSafeInteger(amount) || amount <= 0) return;
+      const total = amount * this.getSellPrice(good);
       const keep = this.network.reserved(good);
-      if (keep && !confirm(`Sell ${amount} ${good} for ${this.formatNumber(total)} donuts? This includes reserved stock (goal: ${keep}).`)) return;
+      if (!surplusOnly && keep && !confirm(`Sell ${amount} ${good} for ${this.formatNumber(total)} donuts? This includes reserved stock (goal: ${keep}).`)) return;
       if (!this.creditDonuts(total)) return;
       fs.storage[good] -= amount;
       fs.stats.totalGoodsSold += amount;
-      fs.collectCounts[good] = (fs.collectCounts[good] || 0) + 1;
-      const producers = fs.animals.filter(
-        (a) => this.farmAnimalDefs[a.type].good === good,
-      );
+      // Preserve partial progress across sales, including old collection counters.
+      const before = fs.collectCounts[good] || 0;
+      const after = fs.collectCounts[good] = before + amount;
+      const milestones = size => Math.floor(after / size) - Math.floor(before / size);
+      const producers = fs.animals.filter(a => this.farmAnimalDefs[a.type].good === good);
       const generous = this.getActiveFarmTraitEffect("generous", producers);
-      if (generous && fs.collectCounts[good] % generous.value === 0) {
-        fs.storage[good] = Math.min(
-          fs.storage[good] + 1,
-          this.getEffectiveStorageCap(good),
-        );
-      }
-      this.gainMasteryXP(3);
+      const room = Math.max(0, this.getEffectiveStorageCap(good) - fs.storage[good]);
+      if (generous) fs.storage[good] += Math.min(room, milestones(generous.value));
+      // Even max mastery with all storage bonuses holds fewer than 200 units.
+      // Bound work for malformed legacy inventory values.
+      const batches = Math.min(40, milestones(5));
+      if (batches) this.gainMasteryXP(3 * batches);
+      for (let i = 0; i < batches; i++) this.rollFarmCrate();
       this.showFarmNotification(
         "Sold " +
           amount +
@@ -3531,14 +3586,20 @@
           this.formatNumber(total) +
           " donuts!",
       );
-      // Crate drop chance on collect/sell
-      this.rollFarmCrate();
       this.updateFarmDisplay();
       this.updateDisplay(!this._settlingTime);
       this.requestSave();
     }
 
-    // --- Breeding ---
+    // A breeding bonus buys one feed cycle for both parents, even in a full barn.
+    breedingQuote(type, program) {
+      const base = this.farmAnimalDefs[type].baseCost;
+      const plan = this.farmState.feedPlans[type];
+      const feed = plan === "premium" && program === "quick" ? "standard" : plan;
+      const fee = Math.ceil(2 * base * this.feedCostFraction(feed));
+      return { feed, fee, cost: base * this.farmBreedPrograms[program].costMult + fee };
+    }
+
     startBreeding(slotIndex, parentAId, parentBId, program) {
       this.settleBeforeMutation();
       const fs = this.farmState;
@@ -3572,7 +3633,7 @@
       const def = this.farmAnimalDefs[parentA.type];
       if (
         fc < def.unlockFC ||
-        fs.animals.filter((a) => a.type === parentA.type).length >= 20
+        this.barnOccupancy(parentA.type) >= 20
       )
         return false;
       if (
@@ -3587,15 +3648,18 @@
       }
       const prog = this.farmBreedPrograms[program];
       if (!prog) return;
-      const cost = this.farmAnimalDefs[parentA.type].baseCost * prog.costMult;
-      if (!Number.isFinite(this.donutCount) || this.donutCount < cost)
+      const { cost, feed } = this.breedingQuote(parentA.type, program);
+      if (!Number.isFinite(this.donutCount) || this.donutCount < cost) {
+        this.showFarmNotification("Not enough donuts for breeding.");
         return false;
+      }
       this.donutCount -= cost;
 
       slot.active = true;
       slot.parentA = parentAId;
       slot.parentB = parentBId;
       slot.program = program;
+      slot.feed = feed;
       slot.progress = 0;
       slot.duration = prog.duration;
 
@@ -3623,23 +3687,9 @@
       }
       const parentA = this.farmState.animals.find((a) => a.id === sel.a);
       if (parentA) {
-        const owned = this.farmState.animals.filter(
-          (a) => a.type === parentA.type,
-        ).length;
-        if (owned >= 20) {
-          this.showFarmNotification(
-            "Max 20 " +
-              (this.farmAnimalDefs[parentA.type]?.name || parentA.type) +
-              "! Free up space first.",
-          );
-          return;
-        }
-        if (owned >= 18) {
-          this.showFarmNotification(
-            "Warning: " +
-              owned +
-              "/20 slots used. Offspring may be lost if full!",
-          );
+        if (this.barnOccupancy(parentA.type) >= 20) {
+          this.showFarmNotification("Barn full, including expected offspring.");
+          return false;
         }
       }
       const program = this._breedProgram || "quick";
@@ -3655,14 +3705,13 @@
       if (parentA.type !== parentB.type)
         return '<div class="breed-preview-warn">Parents must be same type!</div>';
 
-      const prog =
-        this.farmBreedPrograms[programKey] || this.farmBreedPrograms.quick;
-      const def = this.farmAnimalDefs[parentA.type];
-      const owned = fs.animals.filter((a) => a.type === parentA.type).length;
-      const cost = Math.floor(def.baseCost * prog.costMult);
+      if (!Object.hasOwn(this.farmBreedPrograms, programKey)) programKey = "quick";
+      const prog = this.farmBreedPrograms[programKey];
+      const owned = this.barnOccupancy(parentA.type);
+      const { cost, feed, fee } = this.breedingQuote(parentA.type, programKey);
       const hasMentor =
         parentA.traits.includes("mentor") || parentB.traits.includes("mentor");
-      const isPremium = fs.feedPlans[parentA.type] === "premium";
+      const isPremium = feed === "premium";
       const possibleVariants =
         parentA.variant && parentB.variant
           ? [parentA.variant, parentB.variant]
@@ -3674,7 +3723,7 @@
       );
       const traitSlots = Math.min(...capacities),
         maxTraitSlots = Math.max(...capacities);
-      const rareBonus = prog.rareBonus + (isPremium ? 0.05 : 0);
+      const rareOrBetter = this.farmEpicChance + this.farmRareChance + prog.rareBonus + (isPremium ? 0.05 : 0);
       const variantChance = programKey === "long" ? 0.15 : 0.08;
 
       const inheritPool = [...new Set([...parentA.traits, ...parentB.traits])];
@@ -3715,7 +3764,7 @@
         </div>`,
         long: `<div class="breed-preview-mechanic">
           <span class="breed-mech-tag" style="background:rgba(206,147,216,0.15);color:#ce93d8;">Guaranteed Best</span>
-          <span class="breed-mech-desc">Best trait from each parent is guaranteed. Extra slot is a pure mutation with boosted rare/epic rates. 15% variant chance.</span>
+          <span class="breed-mech-desc">Best trait from each parent is guaranteed. Extra slot is a pure mutation with boosted rare rates (Epic stays at 0.5%). 15% variant chance.</span>
         </div>`,
       };
 
@@ -3735,7 +3784,7 @@
         slotBreakdown = `<div class="breed-preview-slots">
           <div class="breed-slot-plan"><span class="breed-slot-num">1</span> ${bestADef ? `<span style="color:${rarityColors[bestADef.rarity]}">${bestADef.name}</span> <span class="breed-slot-guaranteed">guaranteed</span>` : "Random (no parent A traits)"}</div>
           <div class="breed-slot-plan"><span class="breed-slot-num">2</span> ${bestBDef ? `<span style="color:${rarityColors[bestBDef.rarity]}">${bestBDef.name}</span> <span class="breed-slot-guaranteed">guaranteed</span>` : "Random (no parent B traits)"}</div>
-          <div class="breed-slot-plan"><span class="breed-slot-num">3</span> Mutation <span style="color:#64b5f6;">(${((rareBonus + 0.02 + 0.015) * 100).toFixed(1)}% rare+)</span></div>
+          <div class="breed-slot-plan"><span class="breed-slot-num">3</span> Mutation <span style="color:#64b5f6;">(${(rareOrBetter * 100).toFixed(1)}% rare+)</span></div>
           ${hasMentor ? `<div class="breed-slot-plan"><span class="breed-slot-num">4</span> Mentor bonus — Mutation</div>` : ""}
           ${traitSlots > Math.min(prog.traitSlots + (hasMentor ? 1 : 0), 4) ? `<div class="breed-slot-plan"><span class="breed-slot-num">${traitSlots}</span> Variant bonus — Mutation</div>` : ""}
         </div>`;
@@ -3748,7 +3797,7 @@
       } else {
         slotBreakdown = `<div class="breed-preview-slots">`;
         for (let s = 0; s < traitSlots; s++) {
-          slotBreakdown += `<div class="breed-slot-plan"><span class="breed-slot-num">${s + 1}</span> 60% inherit / 40% mutation <span style="color:#64b5f6;">(${((rareBonus + 0.015) * 100).toFixed(1)}% rare+)</span></div>`;
+          slotBreakdown += `<div class="breed-slot-plan"><span class="breed-slot-num">${s + 1}</span> 60% inherit / 40% mutation <span style="color:#64b5f6;">(${(rareOrBetter * 100).toFixed(1)}% rare+)</span></div>`;
         }
         slotBreakdown += `</div>`;
       }
@@ -3803,7 +3852,7 @@
             : '<div class="breed-preview-empty">No parent traits. All slots will be random.</div>'
         }
 
-        ${isPremium ? `<div class="breed-preview-bonus">Premium Feed: +5% rare chance on mutations</div>` : ""}
+        ${fee ? `<div class="breed-preview-bonus">Includes ${this.formatNumber(fee)} donuts for ${isPremium ? "Premium (+5 percentage points on rare mutations)" : "Ration (25% shorter cooldown)"}. Locked at start.</div>` : ""}
         <div class="breed-preview-mechanic">Offspring with a trait-slot variant receive +1 slot, including beyond the normal 4-slot limit.</div>
       </div>`;
 
@@ -3826,7 +3875,7 @@
         if (!slot.active) continue;
         slot.progress += deltaSeconds;
         if (slot.progress >= slot.duration - 1e-7) {
-          slot.progress = Math.max(slot.progress, slot.duration);
+          slot.progress = slot.duration;
           this.completeBreeding(i);
         }
       }
@@ -3856,26 +3905,20 @@
       const type = parentA.type;
       const def = this.farmAnimalDefs[type];
       const owned = fs.animals.filter((a) => a.type === type);
-      // Cooldowns begin after the program finishes, including a full-barn outcome.
+      // A legacy save may already have sold the reserved space.
+      if (owned.length >= 20) return false;
+      // Cooldowns begin after delivery.
       for (const parent of [parentA, parentB]) {
         const sturdy = this.getActiveFarmTraitEffect("sturdy", [parent]);
         parent.breedCooldown = this.hasFarmBuff("QOL") ? 0 :
           3600 * (parent.passport === "nomad" ? 0.5 : 1) *
           (1 + (sturdy?.value || 0)) *
-          (fs.feedPlans[parent.type] === "ration" ? 0.75 : 1);
+          (slot.feed === "ration" ? 0.75 : 1);
       }
-      if (owned.length >= 20) {
-        this.showFarmNotification("Max 20 " + def.name + "! Offspring lost.");
-        slot.active = false;
-        this.updateFarmDisplay();
-        this.requestSave();
-        return;
-      }
-
       // Roll variant (Long program gets 15% chance instead of 8%)
       const variantChance = slot.program === "long" ? 0.15 : 0.08;
       const variant = this.rollVariant(parentA, parentB, type, variantChance);
-      const traits = this.rollBreedingTraits(parentA, parentB, prog, variant);
+      const traits = this.rollBreedingTraits(parentA, parentB, prog, variant, slot.feed);
 
       const offspring = {
         id: type + "_" + this.farmNextAnimalId++,
@@ -3958,7 +4001,7 @@
       );
     }
 
-    rollBreedingTraits(parentA, parentB, program, variant = null) {
+    rollBreedingTraits(parentA, parentB, program, variant = null, feed = this.farmState.feedPlans[parentA.type]) {
       const slots = this.getBreedingTraitCapacity(
         parentA,
         parentB,
@@ -3966,7 +4009,7 @@
         variant,
       );
       const traits = [];
-      const isPremium = this.farmState.feedPlans[parentA.type] === "premium";
+      const isPremium = feed === "premium";
       const rareBonus = program.rareBonus + (isPremium ? 0.05 : 0);
       const programKey =
         program === this.farmBreedPrograms.quick
@@ -4019,9 +4062,8 @@
         }
 
         // Remaining slots: pure mutation with boosted rates
-        const longMutationBonus = rareBonus + 0.02; // extra +2% rare for Long
         while (traits.length < slots) {
-          const mutation = this.rollNewTrait(longMutationBonus, traits);
+          const mutation = this.rollNewTrait(rareBonus, traits);
           if (mutation) traits.push(mutation);
           else break;
         }
@@ -4131,7 +4173,11 @@
       else if (roll < 0.0185) tier = "silver";
       else if (roll < 0.0685) tier = "wooden";
       if (!tier) return;
-      this.farmState.crates.push({ tier, id: "crate_" + this.getGameTime() });
+      const crates = this.farmState.crates;
+      const prefix = "crate_" + this.getGameTime() + "_";
+      let n = crates.length;
+      while (crates.some(c => c.id === prefix + n)) n++;
+      crates.push({ tier, id: prefix + n });
       this.showFarmNotification("Found a " + tier + " crate!");
     }
 
@@ -4183,7 +4229,7 @@
       for (let i = 0; i < count; i++) {
         const good = goods[Math.floor(this.timeRandom() * goods.length)];
         const cap = this.getEffectiveStorageCap(good);
-        fs.storage[good] = Math.min(fs.storage[good] + 1, cap);
+        if (fs.storage[good] < cap) fs.storage[good] = Math.min(fs.storage[good] + 1, cap);
       }
     }
 
@@ -4191,6 +4237,8 @@
     rerollContracts() {
       this.settleBeforeMutation();
       const fs = this.farmState;
+      if (this.getFarmCount() < 5) return false;
+      this.tickContractRefresh(this.getGameTime());
       if (fs.contracts.rerollsUsed >= 3) {
         this.showFarmNotification("Max rerolls reached this cycle!");
         return;
@@ -4227,20 +4275,22 @@
       }
     }
 
-    // --- Contract Cancel ---
+    contractRefund(contract) {
+      return Object.entries(contract.requirements).map(([good, qty]) => {
+        const space = Math.max(0, this.getEffectiveStorageCap(good) - this.farmState.storage[good]);
+        return [good, Math.min(Math.floor(qty * 0.8), Math.floor(space))];
+      });
+    }
+
     cancelContract(contractId) {
       this.settleBeforeMutation();
       const fs = this.farmState;
-      const idx = fs.contracts.active.findIndex((c) => c.id === contractId);
+      const idx = fs.contracts.active.findIndex(c => c.id === contractId);
       if (idx === -1) return;
-      const contract = fs.contracts.active.splice(idx, 1)[0];
-      // Return 80% of submitted goods
-      for (const [good, qty] of Object.entries(contract.requirements)) {
-        const returned = Math.floor(qty * 0.8);
-        const cap = this.getEffectiveStorageCap(good);
-        fs.storage[good] = Math.min(fs.storage[good] + returned, cap);
-      }
-      this.showFarmNotification("Contract cancelled. 80% goods returned.");
+      const refund = this.contractRefund(fs.contracts.active[idx]);
+      fs.contracts.active.splice(idx, 1);
+      for (const [good, qty] of refund) fs.storage[good] += qty;
+      this.showFarmNotification("Returned " + refund.map(([good, qty]) => qty + " " + good).join(", "));
       this.updateFarmDisplay();
       this.requestSave();
     }
@@ -4290,7 +4340,7 @@
         buff_OFFLINE:
           "Offline Buff: Boosts offline donut production efficiency.",
         buff_QOL:
-          "Quality of Life Buff: Auto-collect, instant breed queue, etc.",
+          "Auto-collect at 80% capacity and skip cooldown for breeding completed during this bonus.",
         buff_EVENT: "Event Buff: Doubles click value.",
       };
       return tips[key] || "";
@@ -4349,10 +4399,14 @@
     }
 
     feedPriceLabel(type, plan) {
-      if (plan === "standard") return "Free";
+      const rate = this.farmRate(type, plan);
+      if (!rate) return "Full · paused";
+      const good = this.farmAnimalDefs[type].good;
       const cost = this.getFeedCostPerSecond(type, plan);
-      const amount = cost < 1 ? String(Number(cost.toPrecision(2))).replace(".", ",") : this.formatNumber(cost, "perSecond");
-      return amount + " donuts/s";
+      const net = rate * this.getSellPrice(good) - cost;
+      const seconds = Math.ceil((this.getEffectiveStorageCap(good) - this.farmState.storage[good]) / rate);
+      const format = n => Math.abs(n) < 100 ? Number(n.toFixed(2)) : this.formatNumber(n);
+      return `${cost ? format(cost) + "/s" : "Free"} · net ${format(net)}/s · ~${this.formatDuration(seconds)} to full`;
     }
 
     renderFeedPlans(type, fc) {
@@ -4363,7 +4417,7 @@
           <strong>${name}</strong><span>${effect}</span>
           <span data-feed-cost="${plan}">${this.feedPriceLabel(type, plan)}</span>
         </button>`;
-      return `<div class="farm-feed-select" role="group" aria-label="${this.farmAnimalDefs[type].name} feed" title="">
+      return `<div class="farm-feed-select" role="group" aria-label="${this.farmAnimalDefs[type].name} feed" title="Feed cost and net direct-sale income in donuts per second at current rates, before withdrawals.">
         ${option("standard", "Standard feed", "Normal output")}
         ${fc >= 15 ? option("ration", "Ration", "−30% output · 25% shorter breeding cooldown") : ""}
         ${fc >= 40 ? option("premium", "Premium", "+40% output · +5% rare chance on mutations") : ""}
@@ -4394,14 +4448,7 @@
         const cap = this.getEffectiveStorageCap(good);
         const storagePct =
           cap > 0 ? Math.min(100, (fs.storage[good] / cap) * 100) : 0;
-        const prodPerMin =
-          owned.length > 0
-            ? (
-                (owned.length / def.prodInterval) *
-                this.getProductionModifier(type) *
-                60
-              ).toFixed(1)
-            : "0";
+        const prodPerMin = (this.farmRate(type) * 60).toFixed(1);
 
         animalHtml += `
           <div class="farm-type-block" data-type="${type}">
@@ -4433,7 +4480,7 @@
                 <div class="farm-progress"><div class="farm-progress-bar" data-bar="${type}" style="width:${storagePct}%"></div></div>
               </div>
               <div class="farm-animal-actions">
-                <button class="farm-btn farm-btn-buy" data-buy="${type}" onclick="window._game.buyAnimal('${type}')" ${!unlocked || !canAfford || owned.length >= 20 ? "disabled" : ""}>
+                <button class="farm-btn farm-btn-buy" data-buy="${type}" onclick="window._game.buyAnimal('${type}')" ${!unlocked || !canAfford || this.barnOccupancy(type) >= 20 ? "disabled" : ""}>
                   <img src="img/donutMoney.webp" class="donut-money-icon" /> ${this.formatNumber(cost)}
                 </button>
               </div>
@@ -4457,14 +4504,7 @@
         const cap = this.getEffectiveStorageCap(good);
         const storagePct =
           cap > 0 ? Math.min(100, (fs.storage[good] / cap) * 100) : 0;
-        const prodPerMin =
-          owned.length > 0
-            ? (
-                (owned.length / def.prodInterval) *
-                this.getProductionModifier(type) *
-                60
-              ).toFixed(1)
-            : "0";
+        const prodPerMin = (this.farmRate(type) * 60).toFixed(1);
 
         // Update progress bar
         const bar = grid.querySelector(`[data-bar="${type}"]`);
@@ -4484,7 +4524,7 @@
           const cost = this.getAnimalCost(type);
           const canAfford = this.donutCount >= cost;
           const unlocked = fc >= def.unlockFC;
-          buyBtn.disabled = !unlocked || !canAfford || owned.length >= 20;
+          buyBtn.disabled = !unlocked || !canAfford || this.barnOccupancy(type) >= 20;
           const textNode = buyBtn.lastChild;
           if (textNode) textNode.textContent = " " + this.formatNumber(cost);
         }
@@ -4651,7 +4691,14 @@
       if (!board) return;
       const fs = this.farmState;
 
-      // Refresh timer
+      const reroll = document.getElementById("contract-reroll-btn");
+      if (reroll) {
+        const left = Math.max(0, 3 - fs.contracts.rerollsUsed);
+        const locked = this.getFarmCount() < 5;
+        reroll.disabled = locked || !left;
+        const price = left === 3 ? "Free" : this.formatNumber(Math.floor(this.donutCount * 0.01)) + " donuts (1%)";
+        setTextIfChanged(reroll, locked ? "Reroll locked" : left ? `Reroll · ${price} · ${left} left` : "No rerolls left");
+      }
       if (refreshTimer) {
         const remaining = Math.max(
           0,
@@ -4664,7 +4711,7 @@
       // Keep button focus and hover stable while timers and inventory change.
       const offers = fs.contracts.board;
       const speed = this.getContractSpeed();
-      const signature = JSON.stringify([this.getFarmCount() >= 5, speed, offers.map(c => c?.id)]);
+      const signature = JSON.stringify([this.getFarmCount() >= 5, speed, fs.mastery.level >= 16, offers.map(c => [c?.id, c?.reward.donuts])]);
       if (board.dataset.signature !== signature) {
         this.renderContractBoard(board, offers, speed);
         board.dataset.signature = signature;
@@ -4678,11 +4725,24 @@
           const good = item.dataset.good;
           const have = Math.floor(fs.storage[good] || 0);
           const need = contract.requirements[good];
-          const label = `${good}: ${have}/${need}`;
+          const type = Object.keys(this.farmAnimalDefs).find(t => this.farmAnimalDefs[t].good === good);
+          const rate = type && this.farmRate(type);
+          const hint = have >= need || !type ? "" : need > this.getEffectiveStorageCap(good)
+            ? " · storage too small" : rate ? " · ~" + this.formatDuration(Math.ceil((need - have) / rate))
+            : " · get " + this.farmAnimalDefs[type].name;
+          const label = `${good}: ${have}/${need}${hint}`;
           if (item.textContent !== label) item.textContent = label;
           item.classList.toggle("missing", have < need);
           if (have < need) enough = false;
         }
+        const sale = Object.entries(contract.requirements).reduce(
+          (sum, [good, qty]) => sum + this.getSellPrice(good) * qty, 0,
+        );
+        const compare = amount => (amount >= sale ? "+" : "−") + this.formatNumber(Math.abs(amount - sale));
+        const difference = contract.affixes.includes("volatile")
+          ? compare(this.contractPayout(contract, 0.5)) + " to " + compare(this.contractPayout(contract, 2))
+          : compare(this.contractPayout(contract));
+        setTextIfChanged(card.querySelector(".contract-comparison"), difference + " vs selling now");
         const accept = card.querySelector(".farm-btn-buy");
         accept.disabled = full || !enough;
         const action = full ? "Slots full" : enough ? "Accept" : "Need goods";
@@ -4694,7 +4754,7 @@
 
       const active = fs.contracts.active;
       if (activeList) {
-        const key = JSON.stringify(active.map(c => [c.id, c.elapsed >= c.duration]));
+        const key = JSON.stringify([fs.mastery.level >= 16, active.map(c => [c.id, c.elapsed >= c.duration])]);
         if (activeList.dataset.signature !== key) {
           this.renderActiveContracts(activeList, active);
           activeList.dataset.signature = key;
@@ -4702,6 +4762,11 @@
         active.forEach((contract, index) => {
           const card = activeList.children[index];
           const remaining = Math.ceil((contract.duration - contract.elapsed) / speed);
+          const cancel = card.querySelector(".farm-btn-cancel");
+          if (cancel) {
+            const refund = this.contractRefund(contract).map(([good, qty]) => qty + " " + good).join(", ");
+            setTextIfChanged(cancel, "Cancel · return " + refund);
+          }
           const timer = card.querySelector(".contract-time");
           const label = remaining > 0 ? this.formatDuration(remaining) : "READY!";
           if (timer.textContent !== label) timer.textContent = label;
@@ -4730,8 +4795,8 @@
                     generous: "Generous: +40% reward",
                     demanding: "Demanding: +50% required goods, +60% reward",
                     focused: "Focused: Single good type, +20% buff duration",
-                    volatile: "Volatile: Random reward multiplier (0.5x-3x)",
-                    vip: "VIP: +30% buff strength (req. Mastery 8)",
+                    volatile: "Volatile: Random reward multiplier (0.5x-2x)",
+                    vip: "VIP: +30% buff strength or duration for QOL and EVENT (Mastery 8)",
                     chain: "Chain: Follow-up contract with 1.5x reward",
                     legendary:
                       "Legendary: +80% reward, 3x requirements, 2 good types",
@@ -4746,9 +4811,10 @@
                 .join("")}
             </div>
             <div class="contract-reward">
-              <img src="img/donutMoney.webp" class="donut-money-icon" /> ${this.formatNumber(contract.reward.donuts)}
+              <img src="img/donutMoney.webp" class="donut-money-icon" /> ${this.formatNumber(this.contractPayout(contract))}
               ${contract.reward.buff ? `<span class="farm-buff-preview" title="${this.getFarmTooltip("buff_" + contract.reward.buff.category)}">${"+" + contract.reward.buff.category}</span>` : ""}
             </div>
+            <small class="contract-comparison"></small>
             <div class="contract-actions">
               <button class="farm-btn farm-btn-buy" onclick="window._game.acceptContract('${contract.id}')">Accept</button>
               <button class="farm-btn contract-pin" onclick="window._game.network.pinContract(${index})"></button>
@@ -4773,7 +4839,7 @@
               <span class="contract-time"></span>
             </div>
             <div class="contract-reward" style="font-size:0.62rem;">
-              <img src="img/donutMoney.webp" class="donut-money-icon" style="width:12px;height:12px;" /> ${this.formatNumber(contract.reward.donuts)}
+              <img src="img/donutMoney.webp" class="donut-money-icon" style="width:12px;height:12px;" /> ${this.formatNumber(this.contractPayout(contract))}
               ${contract.reward.buff ? `<span class="farm-buff-preview" title="${this.getFarmTooltip("buff_" + contract.reward.buff.category)}">${"+" + contract.reward.buff.category}</span>` : ""}
             </div>
             <div class="contract-active-progress">
@@ -4783,7 +4849,7 @@
               ${
                 isReady
                   ? `<button class="farm-btn farm-btn-buy farm-btn-deliver" onclick="window._game.deliverContract('${contract.id}')">Deliver!</button>`
-                  : `<button class="farm-btn farm-btn-small farm-btn-cancel" onclick="window._game.cancelContract('${contract.id}')" title="Cancel (80% goods returned)">Cancel</button>`
+                  : `<button class="farm-btn farm-btn-small farm-btn-cancel" onclick="window._game.cancelContract('${contract.id}')" title="Refund up to 80%, rounded down to whole goods and limited by storage">Cancel</button>`
               }
             </div>
           </div>
@@ -4811,7 +4877,7 @@
         careWindowDuration: "+" + e.value + "s care window",
         breedCooldown: e.value * 100 + "% breed cooldown",
         crateChance: "+" + e.value * 100 + "% crate drop chance",
-        bonusGood: "+1 extra good every " + e.value + "th collect",
+        bonusGood: "+1 extra good every " + e.value + " units sold manually",
         mentorTrait: "Offspring inherit +" + e.value + " extra trait",
         storageCap: "+" + e.value * 100 + "% storage cap for this good",
         contractReq: e.value * 100 + "% contract requirements",
@@ -4850,7 +4916,7 @@
           const remaining = Math.ceil(
             Math.max(0, slot.duration - slot.progress),
           );
-          statusEl.textContent = this.formatDuration(remaining) + " remaining";
+          statusEl.textContent = remaining ? this.formatDuration(remaining) + " remaining" : "Free a barn space to deliver";
         }
         if (barEl)
           barEl.style.width =
@@ -4984,7 +5050,7 @@
           html += `<div class="breed-slot-card active" data-breed-slot="${i}">
             <div class="breed-slot-header">
               <span class="breed-slot-title">Slot ${i + 1} — ${progDef ? progDef.name : slot.program}</span>
-              <span class="breed-slot-status">${this.formatDuration(remaining)} remaining</span>
+              <span class="breed-slot-status">${remaining ? this.formatDuration(remaining) + " remaining" : "Free a barn space to deliver"}</span>
             </div>
             <div class="breed-slot-body">
               <div class="breed-active-parents">
@@ -5130,9 +5196,7 @@
           : null;
       const costStr = parentA
         ? this.formatNumber(
-            Math.floor(
-              this.farmAnimalDefs[parentA.type].baseCost * prog.costMult,
-            ),
+            this.breedingQuote(parentA.type, key).cost,
           )
         : "—";
       const durMin = Math.floor(prog.duration / 60);
@@ -5153,26 +5217,37 @@
       if (!sellGrid) return;
       const fs = this.farmState;
 
-      // Sell cards
-      let sellHtml = "";
-      for (const [type, def] of Object.entries(this.farmAnimalDefs)) {
-        const good = def.good;
-        const count = Math.floor(fs.storage[good] || 0);
-        const price = this.getSellPrice(good);
-        sellHtml += `
-          <div class="farm-sell-card">
-            <div class="farm-sell-info">
-              <span class="farm-sell-name">${good}</span>
-              <span class="farm-sell-count">${count} in storage</span>
-              <span class="farm-sell-price">${this.formatNumber(price)} each</span>
-            </div>
-            <button class="farm-btn farm-btn-sell" onclick="window._game.sellGoods('${good}')" ${count <= 0 ? "disabled" : ""}>
-              Sell All
-            </button>
-          </div>
-        `;
+      if (!sellGrid.children.length) {
+        for (const { good } of Object.values(this.farmAnimalDefs)) {
+          const card = document.createElement("div");
+          card.className = "farm-sell-card";
+          card.dataset.good = good;
+          card.innerHTML = `<div class="farm-sell-info">
+            <span class="farm-sell-name">${good}</span>
+            <span class="farm-sell-count"></span><span class="farm-sell-price"></span>
+          </div><button class="farm-btn farm-btn-sell">Sell All</button>
+          <button class="farm-btn farm-btn-surplus">Sell surplus</button>`;
+          card.querySelector(".farm-btn-sell").onclick = () => this.sellGoods(good);
+          card.querySelector(".farm-btn-surplus").onclick = () => this.sellGoods(good, true);
+          sellGrid.append(card);
+        }
       }
-      sellGrid.innerHTML = sellHtml;
+      for (const card of sellGrid.children) {
+        const good = card.dataset.good;
+        const count = Math.floor(fs.storage[good]);
+        const keep = this.network.reserved(good);
+        const available = this.network.available(good);
+        const progress = (fs.collectCounts[good] || 0) % 5;
+        setTextIfChanged(card.querySelector(".farm-sell-count"),
+          `${count} stored` + (keep ? ` · keep ${keep}` : ""));
+        setTextIfChanged(card.querySelector(".farm-sell-price"),
+          `${this.formatNumber(this.getSellPrice(good))} each · ${progress}/5 sold`);
+        card.querySelector(".farm-btn-sell").disabled = !count;
+        const surplus = card.querySelector(".farm-btn-surplus");
+        surplus.hidden = !keep;
+        surplus.disabled = !available;
+        setTextIfChanged(surplus, "Sell surplus (" + available + ")");
+      }
 
       // Buff slots
       if (buffSlots) {
@@ -5192,16 +5267,27 @@
         buffSlots.innerHTML = buffHtml;
       }
 
-      // Crates
       if (crateList) {
-        let crateHtml = "";
+        const signature = JSON.stringify(fs.crates);
+        if (crateList.dataset.signature === signature) return;
+        crateList.dataset.signature = signature;
+        crateList.replaceChildren();
+        if (!fs.crates.length) crateList.textContent = "No crates";
         for (const crate of fs.crates) {
-          crateHtml += `<div class="farm-crate-item ${crate.tier}" onclick="window._game.openFarmCrate('${crate.id}')">${crate.tier}</div>`;
+          const button = document.createElement("button");
+          button.className = "farm-crate-item " + crate.tier;
+          button.textContent = crate.tier;
+          button.onclick = () => this.openFarmCrate(crate.id);
+          crateList.append(button);
         }
-        crateList.innerHTML =
-          crateHtml ||
-          '<span style="font-size:0.62rem;color:rgba(255,234,182,0.3);">No crates</span>';
       }
+    }
+
+    farmRate(type, plan = this.farmState.feedPlans[type]) {
+      const def = this.farmAnimalDefs[type];
+      const count = this.farmState.animals.filter(a => a.type === type).length;
+      if (!count || this.farmState.storage[def.good] >= this.getEffectiveStorageCap(def.good)) return 0;
+      return count * this.getProductionModifier(type, true, plan) / def.prodInterval;
     }
 
     updateFarmKPIs() {
@@ -5210,34 +5296,14 @@
       const storageEl = document.getElementById("farm-kpi-storage");
       const careEl = document.getElementById("farm-kpi-care");
 
-      if (outputEl) {
-        let totalPerMin = 0;
-        for (const [type, def] of Object.entries(this.farmAnimalDefs)) {
-          const animals = fs.animals.filter((a) => a.type === type);
-          if (animals.length === 0) continue;
-          const rate =
-            (animals.length / def.prodInterval) *
-            this.getProductionModifier(type) *
-            60;
-          totalPerMin += rate;
-        }
-        outputEl.textContent = totalPerMin.toFixed(1) + "/min";
-      }
-
-      if (storageEl) {
-        let totalPct = 0;
-        let count = 0;
-        for (const [type, def] of Object.entries(this.farmAnimalDefs)) {
-          const good = def.good;
-          const cap = this.getEffectiveStorageCap(good);
-          if (cap > 0) {
-            totalPct += (fs.storage[good] / cap) * 100;
-            count++;
-          }
-        }
-        storageEl.textContent =
-          "Storage: " + (count > 0 ? Math.floor(totalPct / count) : 0) + "%";
-      }
+      const types = [...new Set(fs.animals.map(a => a.type))];
+      const total = types.reduce((sum, type) => sum + this.farmRate(type), 0);
+      const full = types.filter(type => {
+        const good = this.farmAnimalDefs[type].good;
+        return fs.storage[good] >= this.getEffectiveStorageCap(good);
+      }).length;
+      if (outputEl) setTextIfChanged(outputEl, (total * 60).toFixed(1) + "/min");
+      if (storageEl) setTextIfChanged(storageEl, types.length ? `${full}/${types.length} full` : "No animals");
 
       if (careEl) {
         const fc = this.getFarmCount();
@@ -5254,6 +5320,11 @@
           careEl.title =
             "Care window ACTIVE! Click to open farm panel and use it.";
         } else {
+          if (fs.careWindow.lateUntil > this.getGameTime()) {
+            careEl.textContent = "Late care";
+            careEl.title = "Reduced bonus for one cycle";
+            return;
+          }
           const next = Math.max(
             0,
             Math.ceil((fs.careWindow.nextTrigger - this.getGameTime()) / 1000),
@@ -5268,6 +5339,10 @@
 
     setFeedPlan(animalType, plan) {
       this.settleBeforeMutation();
+      const def = this.farmAnimalDefs[animalType];
+      const unlock = { standard: 1, ration: 15, premium: 40 };
+      if (!Object.hasOwn(this.farmAnimalDefs, animalType) || !Object.hasOwn(unlock, plan) ||
+          this.getFarmCount() < Math.max(def.unlockFC, unlock[plan])) return false;
       if (this.farmState.feedPlans[animalType] === plan) return;
       this.farmState.feedPlans[animalType] = plan;
       this._forceBarnFullRender();
@@ -6551,6 +6626,7 @@
           this.updateIngredientList();
           this.setupRecipeBook();
         } else if (type === "farm") {
+          this.updateFarmCareDisplay();
           this.updateFarmDisplay();
         }
       }
@@ -6908,6 +6984,7 @@
       const mastery = { ...this.farmState.mastery };
       this.farmState = this.createDefaultFarmState();
       this.farmState.mastery = mastery;
+      this.updateFarmCareDisplay();
       this.farmNextAnimalId = 1;
       this._breedSelection = {};
       this._breedProgram = "quick";
@@ -8500,6 +8577,12 @@
         if (gameState.farmNextAnimalId) {
           this.farmNextAnimalId = gameState.farmNextAnimalId;
         }
+        for (const slot of this.farmState.breeding.slots) {
+          if (!slot.active || slot.feed) continue;
+          const parent = this.farmState.animals.find(a => a.id === slot.parentA);
+          slot.feed = this.farmState.feedPlans[parent?.type] || "standard";
+        }
+        this.restoreFarmContracts();
         this.restoreFarmCareCycles();
         this.updateFarmMasteryBadge();
 
@@ -8884,6 +8967,7 @@
       const breedingSlot = (v) =>
         object(v) &&
         boolean(v.active) &&
+        fields(v, { feed: plan => ["standard", "ration", "premium"].includes(plan) }) &&
         (!v.active ||
           (Object.hasOwn(this.farmBreedPrograms, v.program) &&
             string(v.parentA) &&
@@ -8903,6 +8987,7 @@
               active: array(contract),
               lastRefresh: count,
               rerollsUsed: integer,
+              sequence: integer,
             }),
           breeding: (b) =>
             object(b) &&
