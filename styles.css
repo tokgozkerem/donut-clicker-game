@@ -3445,6 +3445,14 @@ h3::after {
 }
 
 /* Breed parent slots */
+.breed-parent-slot, .breed-animal-card, .breed-prog-card {
+  font: inherit;
+  color: inherit;
+}
+#farm-breeding-slots button:focus-visible {
+  outline: 2px solid #fccb72;
+  outline-offset: 2px;
+}
 .breed-parent-slots {
   display: flex;
   align-items: stretch;

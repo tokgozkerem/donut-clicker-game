@@ -24,7 +24,7 @@ const root = path.resolve(__dirname, "..");
       page.on("console", msg => {
         if (msg.type() === "error" && !msg.text().includes("Failed to load resource")) errors.push(msg.text());
       });
-      await page.goto("https://game.test/");
+      await page.goto("https://game.test/", {timeout: 45000});
       await page.waitForFunction(() => window._game?._saveOwner || document.querySelector("#save-warning")?.hidden === false);
       return page;
     }
@@ -189,6 +189,63 @@ const root = path.resolve(__dirname, "..");
     });
     assert(await page.locator("#farm-care-overlay").isHidden());
     assert.equal(await page.evaluate(() => _game.getFarmCount()), 1);
+    page.once("dialog", dialog => dialog.accept());
+    await page.evaluate(() => {
+      const g = _game, f = g.farmState;
+      g.items.farm.count = 60;
+      g.creditDonuts(1e8);
+      Object.assign(f.careWindow, {active:true, expiresAt:g.getGameTime()+90000});
+      g.tickCareWindow(g.getGameTime());
+      const xp = f.mastery.xp, balance = g.donutCount;
+      if (g.performCareAction("pet") || g.performCareAction("treat") ||
+          f.mastery.xp !== xp || g.donutCount < balance ||
+          !document.querySelector("#farm-care-overlay").classList.contains("hidden"))
+        throw Error("empty barn care");
+      for (let i=0; i<3; i++) g.buyAnimal("chicken");
+      g.releaseAnimal(f.animals[1].id);
+      g.buyAnimal("chicken");
+      if (new Set(f.animals.map(a => a.name)).size !== 3) throw Error("duplicate purchase name");
+      for (const animal of f.animals) animal.traits = [];
+      g.generateContractBoard();
+      f.contracts.board[0].requirements = {egg:5};
+      f.storage.egg = 4.95;
+      g.updateFarmContractsTab();
+      const hint = document.querySelector("#contract-board [data-good]").textContent;
+      if (!hint.includes("~1s")) throw Error("fractional ETA " + hint);
+      g.buyAnimal("chicken");
+      g.buyAnimal("chicken");
+      f.animals[4].name = f.animals[3].name;
+      if (!g.saveGame()) throw Error("save duplicate names");
+    });
+    await page.reload();
+    await page.waitForFunction(() => window._game?._saveOwner);
+    await page.evaluate(() => {
+      const g = _game, f = g.farmState;
+      if (new Set(f.animals.map(a => a.name)).size !== 5) throw Error("legacy names");
+      g.openPanel("farm");
+    });
+    await page.click('.farm-tab[data-tab="breeding"]');
+    await page.locator("#breed-program-1-long").press("Space");
+    assert.equal(await page.locator("#breed-program-1-long:focus").count(), 1);
+    assert.equal(await page.locator("#breed-program-0-quick").getAttribute("aria-pressed"), "true");
+    for (const i of [0,1]) {
+      await page.locator("#breed-program-" + i + "-long").focus();
+      for (const key of ["Enter", "Space"]) {
+        await page.keyboard.press("Tab");
+        await page.keyboard.press(key);
+        assert.equal(await page.locator('[data-breed-slot="' + i + '"] .breed-animal-card:focus[aria-pressed=true]').count(), 1);
+      }
+    }
+    for (const i of [0,1])
+      await page.locator('[data-breed-slot="' + i + '"] .breed-start-btn').press("Enter");
+    assert.deepEqual(await page.evaluate(() => _game.farmState.breeding.slots.map(s => [s.active,s.program,s.duration])),
+      [[true,"quick",1800],[true,"long",14400]]);
+    await page.evaluate(() => {
+      const g = _game, f = g.farmState;
+      f.animals[4].name = "Chicken #6";
+      g.settleTime(Date.now(),1800);
+      if (new Set(f.animals.map(a => a.name)).size !== 6) throw Error("duplicate offspring name");
+    });
     assert.deepEqual(errors, []);
     console.log("Farm regression checks passed");
   } finally { await browser.close(); }
