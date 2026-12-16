@@ -1,0 +1,229 @@
+/* Bakery presentation. Simulation and persistent game state remain in script.js. */
+:root {
+  --options-width: clamp(216px, 21vw, 300px);
+  --store-width: clamp(240px, 23vw, 315px);
+  --strip: 0px;
+  --floor: var(--strip);
+  --heading: clamp(54px, 8dvh, 74px);
+  --cream: #fff0cc;
+  --gold: #ffc574;
+  --display: ui-rounded, "Arial Rounded MT Bold", "Playpen Sans", system-ui, sans-serif;
+}
+body {font-family: var(--display); background: #47251e; overflow: hidden}
+#bakery-view, .donut-container, #header-container {
+  position: absolute; left: var(--options-width); right: var(--store-width); width:auto;
+}
+#bakery-view {
+  top:0; bottom:var(--floor); overflow:hidden; pointer-events:none;
+  background:radial-gradient(ellipse at 50% 56%, #412117, #201312 55%, #160f10 96%);
+}
+#bakery-canvas {display:block; width:100%; height:100%}
+#bakery-canvas[hidden] {display:none}
+
+/* Compact navigation keeps the middle column for play. */
+#header-container {top:0; border:0; z-index:8}
+.header-content {
+  height:var(--heading); padding:0 20px; box-sizing:border-box;
+  background:#190f10a6; border-bottom:1px solid #ffc59820;
+}
+.header-content .logo-wrapper {
+  font:italic 950 clamp(19px,1.8vw,26px)/1 system-ui; letter-spacing:-.07em; color:#fff2dc;
+}
+.logo-wrapper span {color:#ffa269}
+.header-left,.header-right {position:static; flex-direction:row; gap:4px; margin:0}
+.header-content button,#guides-button {
+  background:none; display:flex; gap:7px; align-items:center; justify-content:center;
+  font:550 14px system-ui; color:#e4cec0; min-width:0; padding:10px;
+}
+.header-content button:hover {color:#fff3da; background:#ffdfb510}
+.header-content svg {
+  width:18px; height:18px; stroke:currentColor; stroke-width:1.75; stroke-linecap:round;
+  stroke-linejoin:round; fill:none;
+}
+#donut-coin {
+  left:calc(var(--options-width) + 22px); top:calc(var(--heading) + 20px);
+  padding:3px 11px 3px 5px; background:#ffdaaa0a; border:1px solid #ffd3b124;
+}
+#donut-coin .coin-image-wrapper {width:27px; height:27px; line-height:0}
+#donut-coin .coin-image-wrapper img {position:absolute; inset:0; width:100%; height:100%}
+#donut-coin-count {font:700 14px system-ui; color:#ffcb83}
+#donut-coin .star-left,#donut-coin .star-right {display:none}
+.donut-container {
+  top:var(--heading); bottom:var(--floor); height:auto; transform:none;
+  color:#fff0df; text-align:center; pointer-events:none; font-family:system-ui;
+}
+.donut-container :is(#donut, #bakery-name, .combo-donut) {pointer-events:auto}
+.combo-donut {z-index:5; filter:drop-shadow(0 0 5px #ffe2a1)}
+#bakery-name {
+  font:600 clamp(14px,1.9dvh,18px)/1.4 system-ui; color:#d5b9ab; margin:4.7dvh auto 0;
+  width:fit-content; max-width:65%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+#bakery-name:hover {color:white; text-decoration:underline}
+#donut-count.balance {
+  margin:4px 0; text-shadow:none; font-size:clamp(16px,2.4dvh,25px); font-weight:550; letter-spacing:-.02em;
+  color:#e2c6b3; white-space:nowrap;
+}
+#bakery-balance {
+  font:780 clamp(22px,min(7.4dvh,(100vw - var(--options-width) - var(--store-width)) / 9),82px)/1.15 system-ui;
+  font-variant-numeric:tabular-nums; letter-spacing:-.058em; color:#fff6e9; margin-right:3px;
+}
+#per-second {
+  display:table; position:relative; margin:5px auto; padding:0;
+  font:650 16px/1.35 system-ui; font-variant-numeric:tabular-nums; color:#ffac70;
+}
+#per-second[data-rate] {font-size:0}
+#per-second::before {content:attr(data-rate); font-size:clamp(17px,2.6dvh,26px)}
+#per-second.boosted {color:#ffe990}
+#per-second[data-rate] .per-second-text {display:none}
+.boost-container {
+  position:absolute; top:calc(100% + 3px); width:max-content; min-width:110px;
+  left:50%; transform:translateX(-50%); z-index:2;
+  background:#2b1915; border:1px solid #ffc26e50; border-radius:10px; padding:3px 9px; font:700 14px system-ui;
+}
+.boost-queued {color:white}
+.boost-multiplier,.boost-timer {color:#ffdc91}
+.boost-progress {background:#ffc27e}
+#bakery-reward {
+  position:absolute; z-index:2; left:50%; transform:translateX(-50%); top:27%;
+  width:max-content; max-width:94%; padding:6px 12px; color:#ffdcaa;
+  font:650 14px system-ui; background:#361d12ed; border:1px solid #ffbd706b; border-radius:12px;
+  pointer-events:none; box-sizing:border-box; text-align:center;
+}
+#per-second.boosted + #bakery-reward {top:32%}
+#bakery-reward:empty {display:none}
+.donut-wrapper {
+  position:absolute; left:50%; top:55%; transform:translate(-50%,-50%);
+  width:min(49%,36dvh,420px); height:auto; aspect-ratio:1;
+}
+.donut-wrapper::before {
+  content:""; position:absolute; inset:-43%; border-radius:50%; opacity:var(--heat,0);
+  background:radial-gradient(closest-side, #ffb05766 30%, #ff803948 56%, #f05c1d16 73%, transparent);
+}
+#donut {
+  display:block; width:100%; height:100%; margin:0;
+  filter:drop-shadow(0 14px 14px #120708ae);
+}
+#visual-settings select {
+  background:#ffffff0b; border:1px solid #ffd6b42e; border-radius:8px; padding:5px 9px;
+  font:600 13px system-ui; color:var(--cream); height:32px; cursor:pointer; color-scheme:dark;
+}
+.quest-notification {pointer-events:none; font-family:system-ui}
+
+#settings-menu {background:#321e18; border-color:#946044; font-family:var(--display)}
+#settings-menu [hidden] {display:none}
+#visual-settings {border:1px solid #9a6342; border-radius:14px; margin:14px 0; padding:8px 14px; color:var(--cream)}
+#visual-settings legend {font-weight:800; color:var(--gold); padding:0 6px}
+#visual-settings label {display:flex; align-items:center; justify-content:space-between; min-height:40px; font:600 14px system-ui; cursor:pointer}
+#visual-settings input {width:20px; height:20px; accent-color:#ffb258; cursor:pointer}
+#visual-settings small {display:block; color:#ebc69c; text-align:left; font:13px/1.4 system-ui; margin:6px 0}
+#visual-settings label:has(:disabled) {opacity:.55}
+#section-left, #section-right {
+  background:linear-gradient(100deg,#331b16,#51291d 65%,#402119);
+  border-color:#efb76a; border-width:4px; scrollbar-color:#a16540 #3b1f16;
+}
+#page-title,#store-title {
+  color:var(--cream); font:800 24px/1.45 var(--display); box-sizing:border-box;
+  background:linear-gradient(#623320,#482117); border-bottom:1px solid #b37a46; text-shadow:0 2px #30160d;
+}
+#page-title::before, #store-title::before, #page-title::after, #store-title::after {
+  content:"✦"; vertical-align:middle; font-size:13px; margin:0 14px; color:#f3bd71;
+}
+.page-item,.store-item {
+  margin:0; border:0; border-bottom:1px solid #ab7048a1;
+  background:linear-gradient(100deg,#ffffff06,#ffb57512); cursor:pointer;
+}
+.page-item:hover,.store-item:hover {background:#7a422c}
+.page-item {padding:22px 12px; align-items:start}
+.page-item p,.store-item p {margin:0; text-shadow:none; line-height:1.35; letter-spacing:0}
+.page-name,.store-item .item-name {font:750 18px/1.4 var(--display); color:#fff0cf}
+.page-item .page-description,#prestigePoints,#nextPrestigeThreshold {margin-top:5px; font:500 14px/1.45 system-ui; color:#f3d9bd}
+#nextPrestigeThreshold {font-size:12px}
+#prestigeBarContainer {margin:12px 0 6px; height:8px; background:#27130d; box-shadow:0 1px #966448}
+#upgrade-list {background:#321912; border:1px solid #9f6941; border-radius:10px; margin:0 9px; padding:5px; gap:4px}
+.purchase-options {display:flex; gap:6px; padding:0 9px}
+.purchase-options button {flex:1; border:1px solid #a36943; border-radius:8px; background:#572f24; color:var(--cream); font:750 14px system-ui}
+.purchase-options button.selected {background:#ffcb78; color:#3e1b10}
+.store-item {height:56px; padding:8px 10px}
+.page-img, .item-img {width:clamp(46px,4.6vw,65px); height:clamp(46px,4.6vw,65px)}
+.store-item .item-cost {display:flex; align-items:center; gap:5px; font:650 14px/1.45 system-ui}
+.store-item:not(.is-mystery) .item-cost span {color:#b4ed9e!important}
+.store-item.insufficient-funds:not(.is-mystery) .item-cost span {color:#ffb79c!important}
+.store-item.insufficient-funds {opacity:1; filter:none; background:#29151057}
+.store-item.insufficient-funds .item-img {opacity:.62}
+.item-total {opacity:1}
+.item-total .total {font:800 23px system-ui; color:#ffd293}
+
+@media (max-width:1200px) {
+  .header-content button span {display:none}
+  .header-content {padding:0 10px}
+  .header-content button,#guides-button {padding:10px 8px}
+}
+@media (max-width:1100px) {
+  .page-item {padding:16px 8px}
+  .store-item .item-name {font-size:15px}
+  .page-info,.item-info {margin-left:6px}
+  #bakery-name {max-width:55%}
+  #donut-count.balance {font-size:16px}
+  #donut-coin {left:calc(var(--options-width) + 8px); top:calc(var(--heading) + 10px)}
+}
+@media (max-width:768px) {
+  :root {--store-width:0px; --options-width:0px; --heading:58px; --floor:calc(var(--strip) + 58px + env(safe-area-inset-bottom))}
+  #bakery-name {max-width:88%; margin-top:7dvh}
+  #bakery-balance {font-size:min(10vw,6.1dvh)}
+  #donut-count.balance {font-size:min(4.5vw,19px)}
+  #donut-coin {left:auto; top:68px; right:12px}
+  .donut-wrapper {width:min(57%,30dvh); height:auto; top:56%}
+  .mobile-menu,.header-menu {
+    height:58px; box-sizing:border-box; align-items:center; padding:0; top:0;
+    width:100%; max-width:none; border-radius:0; background:#190f10; border-bottom:1px solid #ffc59820;
+  }
+  .mobile-menu {top:auto; bottom:env(safe-area-inset-bottom); border-bottom:none; border-top:1px solid #ffc59820}
+  .mobile-menu-btn,.header-menu-btn {font:550 14px system-ui; color:#e9cfbb}
+  .mobile-menu-btn.active,.header-menu-btn.active {color:var(--gold)}
+  .mobile-menu-btn.active::after,.header-menu-btn.active::after {background:var(--gold)}
+  .mobile-menu i,.header-menu i {display:none}
+  #section-right.mobile-active {width:100%; height:calc(100dvh - var(--floor))}
+  body:has(#section-right.mobile-active) :is(#donut-count.balance,#per-second) {
+    position:fixed; z-index:910; bottom:calc(58px + env(safe-area-inset-bottom));
+    height:var(--strip); display:flex; align-items:center; margin:0;
+  }
+  body:has(#section-right.mobile-active) #donut-count.balance {
+    left:12px; font-size:12px; gap:4px;
+  }
+  body:has(#section-right.mobile-active) #bakery-balance {font-size:clamp(15px,4.7vw,21px)}
+  body:has(#section-right.mobile-active) #per-second {right:12px}
+  body:has(#section-right.mobile-active) #per-second::before {font-size:14px}
+  body:has(#section-right.mobile-active) .boost-container {display:none}
+  :root:has(#section-right.mobile-active) {--strip:58px}
+  body:has(#section-right.mobile-active):has(#bakery-reward:not(:empty)) :is(#donut-count.balance,#per-second) {
+    bottom:calc(82px + env(safe-area-inset-bottom)); height:34px;
+  }
+  body:has(#section-right.mobile-active) #bakery-reward {
+    position:fixed; z-index:950; top:auto; bottom:calc(64px + env(safe-area-inset-bottom));
+    background:none; border:none; padding:0; font-size:12px;
+  }
+  body:has(.mobile-active) #bakery-view {display:none}
+  .quest-notification {bottom:calc(var(--floor) + 60px)}
+  #settings-menu.mobile-active {display:block; position:fixed; inset:0; width:100%; max-height:100dvh; height:100dvh; padding:68px 18px 90px}
+}
+@media (max-height:690px) {
+  #bakery-name {font-size:13px; margin-top:2.5dvh}
+  .donut-wrapper {width:min(49%,31dvh)}
+  .boost-container {padding:2px 6px; min-width:85px}
+  .boost-info {margin:0; font-size:11px; gap:7px}
+}
+@media (max-width:768px) and (max-height:700px) {
+  #donut-coin {top:66px; padding:0 5px}
+  #donut-coin .coin-image-wrapper {width:24px; height:24px}
+  #bakery-name {max-width:60%}
+  .donut-wrapper {width:min(48%,26dvh); top:57%}
+}
+@media (max-height:500px) {
+  :root {--heading:58px; --strip:38px}
+  #bakery-name {display:none}
+  .donut-wrapper {width:min(33%,27dvh); top:62%}
+  #bakery-balance {font-size:23px}
+  #per-second::before {font-size:14px}
+  .boost-container {left:calc(100% + 8px); top:0; transform:none}
+  .quest-notification {left:auto; right:6px; max-width:24vw; padding:6px; font-size:11px}
+}

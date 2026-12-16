@@ -1397,6 +1397,9 @@
 
     cacheElements() {
       this.domCache.set("counter", document.getElementById("donut-count"));
+      this.domCache.set("balance", document.getElementById("bakery-balance"));
+      this.balanceFormat = new Intl.NumberFormat("en-US");
+      this.compactBalance = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 2 });
       this.domCache.set(
         "perSecondDisplay",
         document.getElementById("per-second"),
@@ -1540,7 +1543,14 @@
       this._counterDirty = false;
       const count = Math.floor(this.donutCount);
       if (this.lastUpdateValues.donutCount === count) return;
-      setTextIfChanged(this.domCache.get("counter"), `${this.formatNumber(count, "count")} donuts`);
+      const balance = this.domCache.get("balance");
+      if (balance) {
+        const text = count >= 1e15 ? count.toExponential(2)
+          : (count < 1e10 ? this.balanceFormat : this.compactBalance).format(count);
+        setTextIfChanged(balance, text);
+      } else {
+        setTextIfChanged(this.domCache.get("counter"), `${this.formatNumber(count, "count")} donuts`);
+      }
       this.lastUpdateValues.donutCount = count;
     }
 
