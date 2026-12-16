@@ -139,7 +139,11 @@ body {font-family: var(--display); background: #47251e; overflow: hidden}
 .page-item .page-description,#prestigePoints,#nextPrestigeThreshold {margin-top:5px; font:500 14px/1.45 system-ui; color:#f3d9bd}
 #nextPrestigeThreshold {font-size:12px}
 #prestigeBarContainer {margin:12px 0 6px; height:8px; background:#27130d; box-shadow:0 1px #966448}
-#upgrade-list {background:#321912; border:1px solid #9f6941; border-radius:10px; margin:0 9px; padding:5px; gap:4px}
+#upgrade-list {display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); align-content:start; max-width:none; max-height:56px; background:#321912; border:1px solid #9f6941; border-radius:10px; margin:0 9px; padding:5px; gap:5px}
+#upgrade-list:hover {max-height:300px}
+#upgrade-list:not(:has(> *))::before {grid-column:1 / -1}
+#upgrade-list .upgrade {width:100%; height:auto; aspect-ratio:1; box-sizing:border-box; margin-left:0; padding:3px}
+#upgrade-list .upgrade img {width:100%; height:100%; object-fit:contain}
 .purchase-options {display:flex; gap:6px; padding:0 9px}
 .purchase-options button {flex:1; border:1px solid #a36943; border-radius:8px; background:#572f24; color:var(--cream); font:750 14px system-ui}
 .purchase-options button.selected {background:#ffcb78; color:#3e1b10}
@@ -183,6 +187,7 @@ body {font-family: var(--display); background: #47251e; overflow: hidden}
   .mobile-menu-btn.active::after,.header-menu-btn.active::after {background:var(--gold)}
   .mobile-menu i,.header-menu i {display:none}
   #section-right.mobile-active {width:100%; height:calc(100dvh - var(--floor))}
+  #upgrade-list {max-height:86px}
   body:has(#section-right.mobile-active) :is(#donut-count.balance,#per-second) {
     position:fixed; z-index:910; bottom:calc(58px + env(safe-area-inset-bottom));
     height:var(--strip); display:flex; align-items:center; margin:0;
