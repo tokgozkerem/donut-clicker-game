@@ -102,7 +102,7 @@
     <link rel="stylesheet" href="production-panel.css?v=1.8.0.2" />
     <link rel="stylesheet" href="store-visibility.css?v=1.4.4" />
 
-    <link rel="stylesheet" href="visuals/bakery.css?v=46d011b3607f" />
+    <link rel="stylesheet" href="visuals/bakery.css?v=8ecbbadd18df" />
 
     <!-- Icons / Preload -->
     <link rel="icon" href="img/donutPixelArt.webp" type="image/webp" />
@@ -302,6 +302,21 @@
         <div class="menu-content">
           <span id="close-settings-menu" class="close-btn">&times;</span>
           <h2>Settings</h2>
+          <fieldset id="sound-settings">
+            <legend>Sound</legend>
+            <div class="volume-row">
+              <label for="volume-slider">Game volume</label>
+              <output id="volume-level" for="volume-slider">50%</output>
+            </div>
+            <input id="volume-slider" type="range" min="0" max="1" step="0.01" value="0.5">
+            <label for="click-sound">Donut sound
+              <select id="click-sound">
+                <option value="soft">Soft</option>
+                <option value="crisp">Crunchy</option>
+                <option value="wood">Wooden</option>
+              </select>
+            </label>
+          </fieldset>
           <fieldset id="visual-settings">
             <legend>Bakery visuals</legend>
             <label>Visual effects <input id="fx-enabled" type="checkbox" checked></label>
@@ -341,24 +356,6 @@
             <div class="auto-buyer-container">
               <div class="auto-buyer-items"></div>
             </div>
-          </div>
-          <div class="volume-control">
-            <label for="click-sound">Donut sound</label>
-            <select id="click-sound">
-              <option value="soft">Soft</option>
-              <option value="crisp">Crunchy</option>
-              <option value="wood">Wooden</option>
-            </select>
-            <p class="volume-info">Game sound volume</p>
-            <label for="volume-slider">Volume:</label>
-            <input
-              type="range"
-              id="volume-slider"
-              min="0"
-              max="1"
-              step="0.01"
-              value="0.1"
-            />
           </div>
         </div>
       </div>
@@ -1750,7 +1747,7 @@
     <script defer src="factory-panel.js?v=1.8.0.2"></script>
     <script defer src="production-panel.js?v=2e181b2bc3c8"></script>
     <script defer src="mine-panel.js?v=1.8.4"></script>
-    <script defer src="script.js?v=d5cd54389b76"></script>
+    <script defer src="script.js?v=bf799cace48c"></script>
     <script defer src="visuals/renderer.js?v=f077ce11a1f1"></script>
     <script defer src="visuals/bakery.js?v=f034abfe9c5c"></script>
   </body>

@@ -22,6 +22,8 @@ const root = path.resolve(__dirname, "..");
     assert.ok(await page.isVisible("#bakery-canvas"), "Expected live bakery Canvas at /");
     await page.waitForFunction(() => window._game?._saveOwner);
     await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
+    assert.equal(await page.inputValue("#volume-slider"), "0.5");
+    assert.equal(await page.textContent("#volume-level"), "50%");
     const click = () => page.evaluate(() => document.getElementById("donut").click());
     const totals = () => page.evaluate(() => [_game.totalClicks, _game.donutCount]);
 
@@ -233,13 +235,13 @@ const root = path.resolve(__dirname, "..");
       const sounds = _game.sounds;
       const slider = document.getElementById("volume-slider");
       const peaks = [];
-      sounds.volume = 0.1;
+      sounds.volume = 1;
       sounds.lastReady = -Infinity;
       for (const effect of [...Object.keys(sounds.constructor.clips), "mute"]) {
         const context = new OfflineAudioContext(1, 48000, 48000);
         sounds.context = context;
         sounds.output = context.createGain();
-        sounds.output.gain.value = sounds.volume;
+        sounds.output.gain.value = sounds.gain;
         sounds.output.connect(context.destination);
         if (effect === "mute") {
           slider.value = 0;
@@ -252,8 +254,10 @@ const root = path.resolve(__dirname, "..");
       return peaks;
     });
     assert.equal(peaks.length, 20);
-    assert.ok(peaks.slice(0, -1).every(peak => peak > 0 && peak < 0.1), String(peaks));
+    assert.ok(peaks.slice(0, -1).every(peak => peak > 0 && peak < 1), String(peaks));
+    assert.ok(Math.max(...peaks) > 0.85);
     assert.equal(peaks.at(-1), 0);
+    assert.equal(await page.textContent("#volume-level"), "0%");
     assert.deepEqual(errors, []);
     console.log("Game sounds, click timing, economy, combo cleanup, panel pause and Canvas restore passed");
   } finally {

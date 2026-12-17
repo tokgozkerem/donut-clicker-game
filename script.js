@@ -214,7 +214,8 @@
       milestone: [305845, 31000],
     };
 
-    _volume = 0.1;
+    static defaultVolume = 0.5;
+    _volume = GameSounds.defaultVolume;
     click = "soft";
     lastReady = -Infinity;
 
@@ -241,10 +242,15 @@
       return this._volume;
     }
 
+    // The loudest sample peaks at 0.45, leaving room for 6 dB of gain.
+    get gain() {
+      return this.volume * 2;
+    }
+
     set volume(value) {
       this._volume = value;
       if (this.output) {
-        this.output.gain.setTargetAtTime(value, this.context.currentTime, 0.004);
+        this.output.gain.setTargetAtTime(this.gain, this.context.currentTime, 0.004);
       }
     }
 
@@ -259,7 +265,7 @@
         if (!this.context) {
           this.context = new AudioContext();
           this.output = this.context.createGain();
-          this.output.gain.value = this.volume;
+          this.output.gain.value = this.gain;
           this.output.connect(this.context.destination);
         }
         const context = this.context;
@@ -7798,11 +7804,20 @@
 
       // Bu event listener'lar her iki modda da çalışmalı
       if (volumeSlider) {
+        const level = document.getElementById("volume-level");
+        const showVolume = () => {
+          const percent = Math.round(this.sounds.volume * 100) + "%";
+          if (level) level.value = percent;
+          volumeSlider.setAttribute("aria-valuetext", percent);
+        };
         volumeSlider.value = this.sounds.volume;
-        volumeSlider.addEventListener("input", (event) => {
-          this.sounds.volume = event.target.valueAsNumber;
+        showVolume();
+        volumeSlider.addEventListener("input", () => {
+          this.sounds.volume = volumeSlider.valueAsNumber;
+          showVolume();
           this.requestSave();
         });
+        volumeSlider.addEventListener("change", () => this.sounds.play("click"));
       }
 
       if (saveButton) {
@@ -8668,8 +8683,7 @@
               };
           }
         }
-        this.sounds.volume = gameState.soundVolume ?? 0.1;
-        document.getElementById("volume-slider").value = this.sounds.volume;
+        this.sounds.volume = gameState.soundVolume ?? GameSounds.defaultVolume;
         this.lastUpdateTime = Date.now(); // Bu satırda kalmalı.
 
         // Farm state yükle
