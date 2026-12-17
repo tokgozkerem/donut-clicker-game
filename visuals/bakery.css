@@ -117,6 +117,13 @@ body {font-family: var(--display); background: #47251e; overflow: hidden}
 #visual-settings input {width:20px; height:20px; accent-color:#ffb258; cursor:pointer}
 #visual-settings small {display:block; color:#ebc69c; text-align:left; font:13px/1.4 system-ui; margin:6px 0}
 #visual-settings label:has(:disabled) {opacity:.55}
+/* Keep long quest lists scrollable without a compositor layer per control. */
+#quests-menu .quest-item {
+  backdrop-filter:none; perspective:none; backface-visibility:visible;
+  content-visibility:auto; contain-intrinsic-block-size:auto 160px;
+}
+#quests-menu :is(.quest-item,.claim-reward,.progress-bar) {will-change:auto}
+#quests-menu :is(.quest-item,.claim-reward,.progress-bar):not(:hover) {transform:none}
 #section-left, #section-right {
   background:linear-gradient(100deg,#331b16,#51291d 65%,#402119);
   border-color:#efb76a; border-width:4px; scrollbar-color:#a16540 #3b1f16;
@@ -186,7 +193,11 @@ body {font-family: var(--display); background: #47251e; overflow: hidden}
   .mobile-menu-btn.active,.header-menu-btn.active {color:var(--gold)}
   .mobile-menu-btn.active::after,.header-menu-btn.active::after {background:var(--gold)}
   .mobile-menu i,.header-menu i {display:none}
-  #section-right.mobile-active {width:100%; height:calc(100dvh - var(--floor))}
+  /* Opaque mobile surfaces need no backdrop pass during panel transitions. */
+  .mobile-menu, .header-menu, #section-right.mobile-active, #quests-menu,
+  #stats-menu, #settings-menu, #information-menu {backdrop-filter:none}
+  #stats-menu, #information-menu {background-color:#2c1810}
+  #section-right.mobile-active {background-color:#2c1810; width:100%; height:calc(100dvh - var(--floor))}
   #upgrade-list {max-height:86px}
   body:has(#section-right.mobile-active) :is(#donut-count.balance,#per-second) {
     position:fixed; z-index:910; bottom:calc(58px + env(safe-area-inset-bottom));

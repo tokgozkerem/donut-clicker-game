@@ -1017,11 +1017,6 @@
           totalClicks: 0,
         },
       };
-      this.questUIRefreshInterval = 1000;
-      this._lastQuestUIRefresh = 0;
-      this.questUILiveUpdateInterval = 200;
-      this._lastQuestUILiveUpdate = 0;
-      this.isHoveringQuestMenu = false;
 
       // Legacy quests object for backward compatibility during migration
       this.quests = {};
@@ -11283,18 +11278,6 @@
       this.questsButton = document.getElementById("quests");
       this.closeQuestsButton = document.getElementById("close-quests-menu");
 
-      // While user is interacting with quest menu, avoid frequent full rerenders.
-      this.questsMenu.addEventListener("mouseenter", () => {
-        this.isHoveringQuestMenu = true;
-      });
-      this.questsMenu.addEventListener("mouseleave", () => {
-        this.isHoveringQuestMenu = false;
-        const now = this.getGameTime();
-        this._lastQuestUIRefresh = now;
-        this._lastQuestUILiveUpdate = now;
-        this.updateQuestDisplay();
-      });
-
       // Event listener'ları ekle
       this.questsButton.addEventListener("click", () => this.toggleQuestMenu());
       this.closeQuestsButton.addEventListener("click", () =>
@@ -11380,8 +11363,8 @@
         }
       }
 
-      activeCount.textContent = `${active} Active`;
-      completedCount.textContent = `${readyToClaim + milestoneReady} Ready`;
+      setTextIfChanged(activeCount, `${active} Active`);
+      setTextIfChanged(completedCount, `${readyToClaim + milestoneReady} Ready`);
     }
 
     toggleQuestMenu() {
@@ -11394,10 +11377,11 @@
 
     openQuestMenu() {
       this.questsMenu.classList.remove("hidden");
-      const now = this.getGameTime();
-      this._lastQuestUIRefresh = now;
-      this._lastQuestUILiveUpdate = now;
-      this.updateQuestDisplay();
+      if (this.questsMenu.querySelector(".quests-container.active:not(.hidden)")) {
+        this.updateQuestLiveElements();
+      } else {
+        this.updateQuestDisplay();
+      }
     }
 
     closeQuestMenu() {
@@ -11490,9 +11474,8 @@
       );
     }
 
-    renderActiveQuests(container) {
+    renderActiveQuests(container, entries = this.getActiveQuestEntries()) {
       container.innerHTML = "";
-      const entries = this.getActiveQuestEntries();
       const ready = (entry) => entry.quest?.completed && !entry.quest.claimed;
       const groups = [
         {
@@ -11735,12 +11718,15 @@
       const activeContainer = this.questsMenu.querySelector(
         ".quests-container.active",
       );
-      if (
-        activeContainer &&
-        !activeContainer.classList.contains("hidden") &&
-        this._questListSignature !== this.getQuestListSignature()
-      ) {
-        this.renderActiveQuests(activeContainer);
+      if (!activeContainer || activeContainer.classList.contains("hidden")) {
+        this.updateQuestKPIs();
+        return;
+      }
+      const entries = this.getActiveQuestEntries();
+      if (this._questListSignature !== this.getQuestListSignature(entries)) {
+        this.renderActiveQuests(activeContainer, entries);
+        this.updateQuestKPIs();
+        return;
       }
       for (const slotId of Object.keys(this.dynamicSlots)) {
         const slot = this.dynamicSlots[slotId];
@@ -11783,18 +11769,7 @@
           const progressText = slotElement.querySelector(".progress-text");
           if (progressBar) progressBar.style.width = `${progress}%`;
           if (progressText) {
-            progressText.textContent = `${this.formatNumber(quest.progress)}/${this.formatNumber(quest.target)}`;
-          }
-
-          const claimButton = slotElement.querySelector(".claim-reward");
-          if (claimButton) {
-            const enabled = quest.completed && !quest.claimed;
-            claimButton.disabled = !enabled;
-            claimButton.textContent = quest.claimed
-              ? "Completed"
-              : quest.completed
-                ? "Claim Reward"
-                : "In Progress";
+            setTextIfChanged(progressText, `${this.formatNumber(quest.progress)}/${this.formatNumber(quest.target)}`);
           }
 
           if (quest.type === "timedProduce" && quest.timedStartTime) {
@@ -11803,7 +11778,7 @@
               Math.ceil((quest.timedStartTime + quest.timeLimit - now) / 1000),
             );
             const timeLabel = slotElement.querySelector(".time-remaining");
-            if (timeLabel) timeLabel.textContent = `${remaining}s left`;
+            if (timeLabel) setTextIfChanged(timeLabel, `${remaining}s left`);
           }
         } else if (inCooldown) {
           const remaining = Math.ceil((slot.cooldownEnd - now) / 1000);
@@ -11811,12 +11786,12 @@
           const seconds = remaining % 60;
           const timer = slotElement.querySelector(".cooldown-timer");
           if (timer) {
-            timer.textContent = `${minutes}:${seconds.toString().padStart(2, "0")}`;
+            setTextIfChanged(timer, `${minutes}:${seconds.toString().padStart(2, "0")}`);
           }
         }
       }
 
-      for (const entry of this.getActiveQuestEntries()) {
+      for (const entry of entries) {
         if (entry.kind !== "milestone") continue;
         const element = this.questsMenu.querySelector(
           `.milestone[data-quest-id="${entry.id}"]`,
@@ -11829,16 +11804,16 @@
         if (bar)
           bar.style.width = `${this.questProgressPercent(quest.progress, quest.target)}%`;
         if (text)
-          text.textContent = `${this.formatNumber(quest.progress)}/${this.formatNumber(quest.target)}`;
+          setTextIfChanged(text, `${this.formatNumber(quest.progress)}/${this.formatNumber(quest.target)}`);
         if (reward)
-          reward.textContent = `Reward: ${quest.completed ? "" : "~"}${this.formatNumber(
+          setTextIfChanged(reward, `Reward: ${quest.completed ? "" : "~"}${this.formatNumber(
             this.calculateMilestoneRewardByType(
               entry.category,
               quest,
               entry.key,
               entry.tier,
             ),
-          )} donuts`;
+          )} donuts`);
       }
       // Readiness changes need a KPI refresh even without a slot structure change.
       this.updateQuestKPIs();
@@ -11924,7 +11899,6 @@
         );
       });
 
-      this._lastQuestUIRefresh = this.getGameTime();
       this.updateQuestDisplay();
     }
 
@@ -11990,24 +11964,10 @@
       // Check milestone progress
       this.checkMilestoneProgress();
 
-      // Quest menu UI refresh: throttled and paused while hovering to prevent flicker.
+      // The quest check already runs at most once per 250 ms. Live updates
+      // rebuild cards only when the visible quests or their readiness change.
       if (this.questsMenu && !this.questsMenu.classList.contains("hidden")) {
-        if (
-          now - (this._lastQuestUILiveUpdate || 0) >=
-          this.questUILiveUpdateInterval
-        ) {
-          this._lastQuestUILiveUpdate = now;
-          this.updateQuestLiveElements(now);
-        }
-
-        const canRefresh = !this.isHoveringQuestMenu;
-        if (
-          canRefresh &&
-          now - (this._lastQuestUIRefresh || 0) >= this.questUIRefreshInterval
-        ) {
-          this._lastQuestUIRefresh = now;
-          this.updateQuestDisplay();
-        }
+        this.updateQuestLiveElements(now);
       }
     }
 

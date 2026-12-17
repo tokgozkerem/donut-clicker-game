@@ -43,6 +43,8 @@ class BakeryRenderer {
         return image;
       });
     }
+    // ResizeObserver supplies initial geometry after layout, before paint.
+    if (!previous && state.enabled) return;
     if (previous?.enabled !== state.enabled || previous?.quality !== state.quality) {
       this.resize();
     } else if (!this.paused && (previous.still !== state.still || !this.frame || !state.stage)) {

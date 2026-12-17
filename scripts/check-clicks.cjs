@@ -117,6 +117,18 @@ const root = path.resolve(__dirname, "..");
     await toggleEffects();
     assert.deepEqual(await surfaceSize(), size);
     assert.ok(await page.isVisible("#bakery-canvas"));
+    await page.evaluate(() => _game.openQuestMenu());
+    await page.clock.runFor(500);
+    const card = await page.locator(".milestone-quests .milestone").first().elementHandle();
+    await page.clock.runFor(1300);
+    assert.ok(await card.evaluate(node => node.isConnected), "Stable quests should retain their DOM nodes");
+    assert.ok(await page.evaluate(() => {
+      const entry = _game.getActiveQuestEntries().find(e => e.kind === "milestone" && !e.quest.completed);
+      entry.quest.completed = true;
+      _game.updateQuestLiveElements();
+      return [...document.querySelectorAll(".ready-quests .milestone")].some(node =>
+        node.dataset.questId === entry.id && !node.querySelector(".claim-reward").disabled);
+    }), "Newly ready quests should move to the claim section");
     assert.deepEqual(errors, []);
     console.log("Click timing, economy, combo cleanup, panel pause and Canvas restore passed");
   } finally {
