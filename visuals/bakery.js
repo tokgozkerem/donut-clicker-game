@@ -38,29 +38,8 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   } catch { storageError = true; }
 
-  let previous, audio, rewardTimer, pending = 0, lastAward = -Infinity, lastBuy, quantity;
+  let previous, rewardTimer, pending = 0, lastAward = -Infinity, lastBuy, quantity;
   const hero = byId("donut");
-  function enableAudio() {
-    if (!window.AudioContext || !checked("sound") || !checked("enabled")) return;
-    audio ??= new AudioContext();
-    if (audio.state === "suspended") audio.resume().catch(() => {});
-  }
-  document.addEventListener("pointerdown", enableAudio);
-  document.addEventListener("keydown", enableAudio);
-  function chime() {
-    if (audio?.state !== "running" || !checked("sound")) return;
-    [523,659,784].forEach((frequency,i) => {
-      const note = audio.createOscillator(), gain = audio.createGain();
-      const start = audio.currentTime + i * .075;
-      note.frequency.value = frequency;
-      gain.gain.setValueAtTime(.055 * (game.clickSounds[0]?.volume ?? .1), start);
-      gain.gain.exponentialRampToValueAtTime(.00001, start + .4);
-      note.connect(gain).connect(audio.destination);
-      note.start(start);
-      note.stop(start + .42);
-    });
-  }
-
   function showGain(s, delta, milestone, buy) {
     const now = performance.now();
     const grouped = !milestone && now - lastAward < 450 && buy?.key === lastBuy;
@@ -72,7 +51,7 @@ document.addEventListener("DOMContentLoaded", () => {
     reward.textContent = label + gain;
     clearTimeout(rewardTimer);
     rewardTimer = setTimeout(() => { reward.textContent = ""; }, 1450);
-    if (milestone) chime();
+    if (milestone && checked("sound")) game.sounds.play("milestone");
     if (!grouped) lastAward = now;
     if (s.still || grouped) return;
     if (buy) {
@@ -148,7 +127,6 @@ document.addEventListener("DOMContentLoaded", () => {
       window.localStorage.setItem(storageKey, JSON.stringify(Object.fromEntries(values)));
     } catch { storageError = true; }
     settings();
-    enableAudio();
   });
   reduced.addEventListener("change", settings);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(true); });

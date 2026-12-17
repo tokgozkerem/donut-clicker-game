@@ -174,8 +174,88 @@ const root = path.resolve(__dirname, "..");
       return [...document.querySelectorAll(".ready-quests .milestone")].some(node =>
         node.dataset.questId === entry.id && !node.querySelector(".claim-reward").disabled);
     }), "Newly ready quests should move to the claim section");
+    const menuSounds = await page.evaluate(() => {
+      const sounds = _game.sounds;
+      const played = [];
+      const play = sounds.play;
+      sounds.play = effect => played.push(effect === "click" ? sounds.click : effect);
+      const press = selector => document.querySelector(selector).click();
+      press("#close-quests-menu");
+      press("#quests");
+      press('.quest-tab[data-tab="completed"]');
+      press('.quest-tab[data-tab="completed"]');
+      press("#close-quests-menu");
+      press("#settings-button");
+      const select = document.getElementById("click-sound");
+      for (const value of ["crisp", "wood", "soft"]) {
+        select.value = value;
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+      press("#fx-sound");
+      press("#fx-sound");
+      press("#close-settings-menu");
+      press("#stats-button");
+      press("#close-stats-menu");
+      press("#recipe-book-btn");
+      press("#recipe-book-modal .close-btn");
+      sounds.play = play;
+      return played;
+    });
+    assert.deepEqual(menuSounds, [
+      "close", "quests", "tab", "close", "settings", "crisp", "wood", "soft",
+      "on", "off", "close", "stats", "close", "recipe", "close",
+    ]);
+    const effects = await page.evaluate(() => {
+      const game = window._game;
+      const played = [];
+      const play = game.sounds.play.bind(game.sounds);
+      game.sounds.play = effect => {
+        played.push(effect);
+        return play(effect);
+      };
+      document.getElementById("donut").click();
+      game.purchaseAmount = 10;
+      game.donutCount = 0;
+      game.buyItem("cursor");
+      game.buyUpgrade("cursor", 0);
+      game.donutCount = 100000;
+      game.buyItem("cursor", true);
+      game.buyItem("cursor");
+      game.buyUpgrade("cursor", 0);
+      game.buyUpgrade("cursor", 0);
+      game.sounds.play = play;
+      return played.filter(effect => effect !== "ready");
+    });
+    assert.deepEqual(effects, ["click", "building", "upgrade"]);
+
+    // Render through Chrome's audio engine even when headless Chrome is muted.
+    const peaks = await page.evaluate(async () => {
+      const sounds = _game.sounds;
+      const slider = document.getElementById("volume-slider");
+      const peaks = [];
+      sounds.volume = 0.1;
+      sounds.lastReady = -Infinity;
+      for (const effect of [...Object.keys(sounds.constructor.clips), "mute"]) {
+        const context = new OfflineAudioContext(1, 48000, 48000);
+        sounds.context = context;
+        sounds.output = context.createGain();
+        sounds.output.gain.value = sounds.volume;
+        sounds.output.connect(context.destination);
+        if (effect === "mute") {
+          slider.value = 0;
+          slider.dispatchEvent(new Event("input"));
+        }
+        await sounds.play(effect === "mute" ? "click" : effect);
+        const buffer = await context.startRendering();
+        peaks.push(buffer.getChannelData(0).reduce((max, v) => Math.max(max, Math.abs(v)), 0));
+      }
+      return peaks;
+    });
+    assert.equal(peaks.length, 20);
+    assert.ok(peaks.slice(0, -1).every(peak => peak > 0 && peak < 0.1), String(peaks));
+    assert.equal(peaks.at(-1), 0);
     assert.deepEqual(errors, []);
-    console.log("Click timing, economy, combo cleanup, panel pause and Canvas restore passed");
+    console.log("Game sounds, click timing, economy, combo cleanup, panel pause and Canvas restore passed");
   } finally {
     await browser.close();
   }

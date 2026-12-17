@@ -190,6 +190,96 @@
     factory: "Click to process goods and upgrade your machinery!",
   };
 
+  class GameSounds {
+    // Start frame and length in the 44.1 kHz master, before browser resampling.
+    static clips = {
+      soft: [0, 4540],
+      crisp: [4981, 4540],
+      wood: [9962, 8245],
+      quests: [18648, 13757],
+      settings: [32846, 10097],
+      stats: [43384, 7627],
+      tab: [51452, 4540],
+      close: [56433, 6084],
+      on: [62958, 8245],
+      off: [71644, 9789],
+      recipe: [81874, 16624],
+      building: [98939, 17109],
+      upgrade: [116489, 32192],
+      ready: [149122, 20284],
+      reward: [169847, 42599],
+      combo: [212887, 15521],
+      save: [228849, 14596],
+      prestige: [243886, 61518],
+      milestone: [305845, 31000],
+    };
+
+    _volume = 0.1;
+    click = "soft";
+    lastReady = -Infinity;
+
+    constructor() {
+      if (window.AudioContext) this.load();
+    }
+
+    load() {
+      // One download for all cues. Decode independently of autoplay permission.
+      this.loading = fetch("sounds/bakery.wav")
+        .then(response => {
+          if (!response.ok) throw new Error("Audio unavailable");
+          return response.arrayBuffer();
+        })
+        .then(bytes => new OfflineAudioContext(1, 1, 44100).decodeAudioData(bytes))
+        .catch(() => {
+          this.retryAt = performance.now() + 30000;
+          this.loading = null;
+          return null;
+        });
+    }
+
+    get volume() {
+      return this._volume;
+    }
+
+    set volume(value) {
+      this._volume = value;
+      if (this.output) {
+        this.output.gain.setTargetAtTime(value, this.context.currentTime, 0.004);
+      }
+    }
+
+    async play(effect) {
+      if (!this.volume || document.hidden || !window.AudioContext) return;
+      const now = performance.now();
+      if (effect === "ready") {
+        if (!this.context || now - this.lastReady < 800) return;
+        this.lastReady = now;
+      }
+      try {
+        if (!this.context) {
+          this.context = new AudioContext();
+          this.output = this.context.createGain();
+          this.output.gain.value = this.volume;
+          this.output.connect(this.context.destination);
+        }
+        const context = this.context;
+        const requestedAt = performance.now();
+        if (context.state === "suspended" && context instanceof AudioContext) await context.resume();
+        if (!this.loading && now >= this.retryAt) this.load();
+        const buffer = await this.loading;
+        // Don't replay a backlog of taps after a slow download or tab switch.
+        if (!buffer || document.hidden || !this.volume || performance.now() - requestedAt > 250) return;
+        const [start, length] = GameSounds.clips[effect === "click" ? this.click : effect];
+        const source = context.createBufferSource();
+        source.buffer = buffer;
+        source.connect(this.output);
+        source.start(0, start / 44100, length / 44100);
+      } catch {
+        // Audio permission or device failure must not interrupt gameplay.
+      }
+    }
+  }
+
   class Game {
     constructor() {
       this.currentVersion = "1.8.0";
@@ -250,12 +340,7 @@
         "Bells & Butter",
         "Mulled Spice Crust",
       ];
-      this.clickSounds = [
-        new Audio("sounds/click1.mp3"),
-        new Audio("sounds/click2.mp3"),
-        new Audio("sounds/click3.mp3"),
-        new Audio("sounds/click4.mp3"),
-      ];
+      this.sounds = new GameSounds();
       this.upgrades = window.DonutClickerContent.createUpgradeDefinitions();
       this.items = window.DonutClickerContent.createBuildingDefinitions();
       this.baseItemProductions = Object.fromEntries(
@@ -836,9 +921,6 @@
       this.setupPrestigeModal();
 
       this.updateDisplay();
-      this.clickSounds.forEach((sound) => {
-        sound.volume = 0.1;
-      });
       this.questPagination = {
         itemsPerPage: 5,
         currentPage: 1,
@@ -5372,6 +5454,7 @@
       const tabs = document.querySelectorAll(".farm-tab");
       tabs.forEach((tab) => {
         tab.addEventListener("click", () => {
+          if (!tab.classList.contains("active")) this.sounds.play("tab");
           tabs.forEach((t) => t.classList.remove("active"));
           tab.classList.add("active");
           const tabName = tab.dataset.tab;
@@ -5448,7 +5531,7 @@
       this.creditDonuts(clickValue);
       this.lastClickValue = clickValue;
 
-      this.playRandomClickSound();
+      this.sounds.play("click");
       if (now >= this.nextEffectTime && !this.reducedMotion.matches &&
           document.getElementById("fx-enabled")?.checked &&
           !document.getElementById("fx-motion").checked) {
@@ -5662,6 +5745,7 @@
         this.updateDisplay();
         this.showUpgrades();
         this.requestSave(isAutomatic ? 15000 : 1000);
+        if (!isAutomatic) this.sounds.play("building");
       }
     }
     isUpgradeUnlocked(itemKey, upgrade) {
@@ -5695,6 +5779,7 @@
       if (this.donutCount >= upgrade.cost && !upgrade.purchased) {
         this.donutCount -= upgrade.cost;
         upgrade.purchased = true;
+        this.sounds.play("upgrade");
 
         // Her upgrade sonrası click value'yu yeniden hesapla
         this.clickValue = this.calculateClickValue();
@@ -5726,26 +5811,20 @@
       // Modal'ı aç
       recipeBookBtn.addEventListener("click", () => {
         modal.classList.add("show");
+        this.sounds.play("recipe");
         this.updateRecipeBook();
       });
 
-      // Modal'ı kapat
-      closeBtn.addEventListener("click", () => {
+      const close = () => {
         modal.classList.remove("show");
+        this.sounds.play("close");
+      };
+      closeBtn.addEventListener("click", close);
+      modal.addEventListener("click", e => {
+        if (e.target === modal) close();
       });
-
-      // Modal dışına tıklandığında kapat
-      modal.addEventListener("click", (e) => {
-        if (e.target === modal) {
-          modal.classList.remove("show");
-        }
-      });
-
-      // ESC tuşu ile kapatma
-      document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape" && modal.classList.contains("show")) {
-          modal.classList.remove("show");
-        }
+      document.addEventListener("keydown", e => {
+        if (e.key === "Escape" && modal.classList.contains("show")) close();
       });
     }
 
@@ -6611,6 +6690,7 @@
       const panel = document.getElementById(`${type}-panel`);
       if (panel) {
         // Footer container'ı göster
+        this.sounds.play("tab");
         this.footerContainer.dataset.panel = type;
         this.footerContainer.style.display = "block";
         this.footerContainer.classList.remove("hidden");
@@ -6642,6 +6722,7 @@
     }
 
     closePanel() {
+      if (this.footerContainer.classList.contains("visible")) this.sounds.play("close");
       // Tüm panelleri gizle
       document.querySelectorAll(".footer-panel").forEach((panel) => {
         panel.classList.add("hidden");
@@ -7049,6 +7130,7 @@
       this.invalidateProductionSnapshot();
       this.updateTotalPerSecond();
       this.saveGame({ silent: true });
+      this.sounds.play("prestige");
     }
     setupPrestigeModal() {
       const prestigeModal = document.getElementById("prestigeModal");
@@ -7060,6 +7142,7 @@
         if (this.canPrestige()) {
           document.getElementById("prestige-loss").textContent = this.networkUI.losses();
           prestigeModal.style.display = "block";
+          this.sounds.play("tab");
         }
       });
 
@@ -7115,10 +7198,6 @@
       return false;
     }
 
-    playRandomClickSound() {
-      const randomIndex = Math.floor(Math.random() * this.clickSounds.length);
-      this.clickSounds[randomIndex].play();
-    }
     showClickEffect(x, y, value) {
       const bounds = this.donut.parentElement.getBoundingClientRect();
       const size = bounds.width;
@@ -7547,6 +7626,7 @@
       }
 
       // Eğer aktif bildirim yoksa hemen göster, varsa kuyruğa ekle
+      if (options.questProgress) this.sounds.play("ready");
       if (
         this._notificationActive ||
         document.querySelector(".quest-notification")
@@ -7630,14 +7710,17 @@
         statsButton.addEventListener("click", () => {
           if (!statsMenu.classList.contains("hidden")) {
             statsMenu.classList.add("hidden");
+            this.sounds.play("close");
           } else {
             this.closeAllMenus("stats-menu");
             statsMenu.classList.remove("hidden");
+            this.sounds.play("stats");
             this.updateStatsDisplay();
           }
         });
 
         closeStatsButton.addEventListener("click", () => {
+          this.sounds.play("close");
           statsMenu.classList.add("hidden");
         });
       }
@@ -7652,13 +7735,16 @@
         infoButton.addEventListener("click", () => {
           if (!informationMenu.classList.contains("hidden")) {
             informationMenu.classList.add("hidden");
+            this.sounds.play("close");
           } else {
             this.closeAllMenus("information-menu");
             informationMenu.classList.remove("hidden");
+            this.sounds.play("tab");
           }
         });
 
         closeButton.addEventListener("click", () => {
+          this.sounds.play("close");
           informationMenu.classList.add("hidden");
         });
       }
@@ -7673,36 +7759,55 @@
       const saveButton = document.getElementById("save-button");
       const volumeSlider = document.getElementById("volume-slider");
 
+      const clickSound = document.getElementById("click-sound");
+      if (clickSound) {
+        const key = "donut-clicker:click-sound";
+        const saved = this.readStorage(key).value;
+        if ([...clickSound.options].some(option => option.value === saved)) {
+          clickSound.value = this.sounds.click = saved;
+        }
+        clickSound.addEventListener("change", () => {
+          this.sounds.click = clickSound.value;
+          this.writeStorage(key, clickSound.value);
+          this.sounds.play("click");
+        });
+      }
+      document.addEventListener("change", event => {
+        if (event.target.matches('#settings-menu input[type="checkbox"], #mine-protect')) {
+          this.sounds.play(event.target.checked ? "on" : "off");
+        }
+      });
+
       if (settingsButton) {
         settingsButton.addEventListener("click", () => {
           if (!settingsMenu.classList.contains("hidden")) {
             settingsMenu.classList.add("hidden");
+            this.sounds.play("close");
           } else {
             this.closeAllMenus("settings-menu");
             settingsMenu.classList.remove("hidden");
+            this.sounds.play("settings");
           }
         });
 
         closeSettingsButton.addEventListener("click", () => {
+          this.sounds.play("close");
           settingsMenu.classList.add("hidden");
         });
       }
 
       // Bu event listener'lar her iki modda da çalışmalı
       if (volumeSlider) {
-        volumeSlider.value = this.clickSounds[0].volume;
+        volumeSlider.value = this.sounds.volume;
         volumeSlider.addEventListener("input", (event) => {
-          const volume = event.target.value;
-          this.clickSounds.forEach((sound) => {
-            sound.volume = volume;
-          });
+          this.sounds.volume = event.target.valueAsNumber;
           this.requestSave();
         });
       }
 
       if (saveButton) {
         saveButton.addEventListener("click", () => {
-          this.saveGame();
+          if (this.saveGame()) this.sounds.play("save");
           if (!this.isMobile) {
             settingsMenu.classList.add("hidden");
           }
@@ -7719,9 +7824,11 @@
           event.stopPropagation();
           if (!guidesMenu.classList.contains("hidden")) {
             guidesMenu.classList.add("hidden");
+            this.sounds.play("close");
           } else {
             this.closeAllMenus("guides-menu");
             guidesMenu.classList.remove("hidden");
+            this.sounds.play("tab");
           }
         });
 
@@ -7736,12 +7843,14 @@
             !event.target.closest("#guides-menu")
           ) {
             guidesMenu.classList.add("hidden");
+            this.sounds.play("close");
           }
         });
 
         document.addEventListener("keydown", (event) => {
-          if (event.key === "Escape") {
+          if (event.key === "Escape" && !guidesMenu.classList.contains("hidden")) {
             guidesMenu.classList.add("hidden");
+            this.sounds.play("close");
           }
         });
       }
@@ -8168,7 +8277,7 @@
           farmState: this.farmState,
           farmNextAnimalId: this.farmNextAnimalId,
           autoBuyer: this.autoBuyer,
-          soundVolume: this.clickSounds[0].volume,
+          soundVolume: this.sounds.volume,
           lastMineProduction: this.lastMineProduction,
           lastBakerProduction: this.lastBakerProduction,
           orePurchaseLimit: this.orePurchaseLimit,
@@ -8559,10 +8668,8 @@
               };
           }
         }
-        const soundVolume = gameState.soundVolume ?? 0.1;
-        this.clickSounds.forEach((sound) => {
-          sound.volume = soundVolume;
-        });
+        this.sounds.volume = gameState.soundVolume ?? 0.1;
+        document.getElementById("volume-slider").value = this.sounds.volume;
         this.lastUpdateTime = Date.now(); // Bu satırda kalmalı.
 
         // Farm state yükle
@@ -11168,6 +11275,7 @@
       )
         return false;
       quest.claimed = true;
+      this.sounds.play("reward");
       this.showNotification(`+${this.formatNumber(reward)} donuts earned!`);
       this.updateQuestDisplay();
       this.updateDisplay();
@@ -11192,6 +11300,7 @@
       if (!this.deliverQuestReward(quest.reward)) return false;
 
       quest.claimed = true;
+      this.sounds.play("reward");
 
       // Start cooldown
       slot.currentQuest = null;
@@ -11441,6 +11550,7 @@
     }
 
     openQuestMenu() {
+      if (this.questsMenu.classList.contains("hidden")) this.sounds.play("quests");
       this.questsMenu.classList.remove("hidden");
       if (this.questsMenu.querySelector(".quests-container.active:not(.hidden)")) {
         this.updateQuestLiveElements();
@@ -11450,6 +11560,7 @@
     }
 
     closeQuestMenu() {
+      this.sounds.play("close");
       if (this.isMobile) this.selectMobilePage("donut");
       else this.questsMenu.classList.add("hidden");
     }
@@ -11953,6 +12064,7 @@
     }
 
     switchQuestTab(tabName) {
+      if (document.querySelector(".quest-tab.active")?.dataset.tab !== tabName) this.sounds.play("tab");
       document.querySelectorAll(".quest-tab").forEach((button) => {
         button.classList.toggle("active", button.dataset.tab === tabName);
       });
@@ -11983,6 +12095,7 @@
       )
         return false;
       quest.claimed = true;
+      this.sounds.play("reward");
       quest.completionTime = this.getGameTime();
       this.requestSave();
       this.updateQuestDisplay();
@@ -12055,6 +12168,9 @@
       document.querySelectorAll(".mobile-menu-btn").forEach(btn => {
         btn.addEventListener("click", event => {
           event.preventDefault();
+          if (!btn.classList.contains("active") && btn.dataset.page !== "quests") {
+            this.sounds.play("tab");
+          }
           this.selectMobilePage(btn.dataset.page);
         });
       });
@@ -12068,6 +12184,7 @@
 
           // Eğer buton zaten aktifse, menüyü kapat
           if (btn.classList.contains("active")) {
+            this.sounds.play("close");
             this.closeAllMobileMenus();
             return;
           }
@@ -12079,6 +12196,7 @@
           btn.classList.add("active");
 
           const target = btn.id;
+          this.sounds.play(target === "stats-btn" ? "stats" : target === "settings-btn" ? "settings" : "tab");
           const statsMenu = document.querySelector("#stats-menu");
           const settingsMenu = document.querySelector("#settings-menu");
           const infoMenu = document.querySelector("#information-menu");
@@ -12249,6 +12367,7 @@
       if (combosElement) {
         combosElement.addEventListener("click", () => {
           this.toggleComboMode();
+          this.sounds.play(this.comboActive ? "on" : "off");
         });
       }
     }
@@ -12450,6 +12569,7 @@
 
       // Görsel feedback
       this.showComboClickEffect(event.clientX, event.clientY, clickValue);
+      this.sounds.play("combo");
 
       // Combo durumunu güncelle
       this.lastClickSuccess = true;

@@ -52,6 +52,7 @@
       this.body = this.dialog.querySelector(".production-body");
       this.status = this.dialog.querySelector("footer");
       this.factory = new window.FactoryPanel(this);
+      this.dialog.oncancel = () => game.sounds.play("close");
       this.dialog.onclick = (e) => {
         const b = e.target.closest("button");
         if (b) this.act(b.dataset.action, b.dataset.key, e.detail);
@@ -113,6 +114,7 @@
         .join("");
       this.render();
       this.dialog.showModal();
+      this.game.sounds.play("tab");
     }
     field(id) {
       return this.body.querySelector("#pn-" + id);
@@ -487,13 +489,17 @@
     act(action, key, clicks, status = this.status) {
       const g = this.game,
         n = this.net;
-      if (action === "close") return this.dialog.close();
+      if (action === "close") {
+        g.sounds.play("close");
+        return this.dialog.close();
+      }
       if (action === "tab") {
         if (key === "factory") {
           if (this.tab === "specials") this.factory.selected = "Cream";
           if (this.tab === "workshop") this.factory.selected = "Alloy";
           return this.open(key);
         }
+        if (this.tab !== key) g.sounds.play("tab");
         this.tab = key;
         this.render();
         this.body.scrollTop = 0;

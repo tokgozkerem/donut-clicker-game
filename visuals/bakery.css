@@ -103,7 +103,8 @@ body {font-family: var(--display); background: #47251e; overflow: hidden}
   display:block; width:100%; height:100%; margin:0;
   filter:drop-shadow(0 14px 14px #120708ae);
 }
-#visual-settings select {
+#click-sound {margin-left:8px}
+#click-sound, #visual-settings select {
   background:#ffffff0b; border:1px solid #ffd6b42e; border-radius:8px; padding:5px 9px;
   font:600 13px system-ui; color:var(--cream); height:32px; cursor:pointer; color-scheme:dark;
 }

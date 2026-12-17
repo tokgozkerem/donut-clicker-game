@@ -102,7 +102,7 @@
     <link rel="stylesheet" href="production-panel.css?v=1.8.0.2" />
     <link rel="stylesheet" href="store-visibility.css?v=1.4.4" />
 
-    <link rel="stylesheet" href="visuals/bakery.css?v=1094cd65e545" />
+    <link rel="stylesheet" href="visuals/bakery.css?v=46d011b3607f" />
 
     <!-- Icons / Preload -->
     <link rel="icon" href="img/donutPixelArt.webp" type="image/webp" />
@@ -314,7 +314,7 @@
             </label>
             <label>Sugar particles <input id="fx-particles" type="checkbox" checked></label>
             <label>Reduce motion <input id="fx-motion" type="checkbox"></label>
-            <label>Bakery sounds <input id="fx-sound" type="checkbox"></label>
+            <label>Milestone sounds <input id="fx-sound" type="checkbox"></label>
             <small id="fx-note"></small>
           </fieldset>
 
@@ -343,7 +343,13 @@
             </div>
           </div>
           <div class="volume-control">
-            <p class="volume-info">Adjust click sound volume here</p>
+            <label for="click-sound">Donut sound</label>
+            <select id="click-sound">
+              <option value="soft">Soft</option>
+              <option value="crisp">Crunchy</option>
+              <option value="wood">Wooden</option>
+            </select>
+            <p class="volume-info">Game sound volume</p>
             <label for="volume-slider">Volume:</label>
             <input
               type="range"
@@ -1742,10 +1748,10 @@
     <script defer src="factory-rules.js?v=1.8.0"></script>
     <script defer src="production-network.js?v=1.8.1"></script>
     <script defer src="factory-panel.js?v=1.8.0.2"></script>
-    <script defer src="production-panel.js?v=1.8.0"></script>
+    <script defer src="production-panel.js?v=2e181b2bc3c8"></script>
     <script defer src="mine-panel.js?v=1.8.4"></script>
-    <script defer src="script.js?v=963ba184b63a"></script>
+    <script defer src="script.js?v=d5cd54389b76"></script>
     <script defer src="visuals/renderer.js?v=f077ce11a1f1"></script>
-    <script defer src="visuals/bakery.js?v=73067510597b"></script>
+    <script defer src="visuals/bakery.js?v=f034abfe9c5c"></script>
   </body>
 </html>
