@@ -5,6 +5,15 @@ document.addEventListener("DOMContentLoaded", () => {
   const effectThresholds = [0, .1, 10, 1000, 50000, 1e6, 1e8];
   const byId = id => document.getElementById(id);
   const scene = new BakeryRenderer(byId("bakery-canvas"), document.querySelector(".donut-wrapper"));
+  const footer = byId("footer-container");
+  const production = byId("production-panel");
+  function syncPanelVisibility() {
+    scene.setPaused(footer.classList.contains("visible") || production.open);
+  }
+  const panels = new MutationObserver(syncPanelVisibility);
+  panels.observe(footer, {attributeFilter: ["class"]});
+  panels.observe(production, {attributeFilter: ["open"]});
+  syncPanelVisibility();
   const rate = byId("per-second");
   const reward = byId("bakery-reward");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");

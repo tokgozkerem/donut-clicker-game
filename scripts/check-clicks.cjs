@@ -19,6 +19,7 @@ const root = path.resolve(__dirname, "..");
     await page.addInitScript(() => localStorage.setItem("feedbackClosed", "true"));
     await page.clock.install();
     await page.goto("https://game.test/");
+    assert.ok(await page.isVisible("#bakery-canvas"), "Expected live bakery Canvas at /");
     await page.waitForFunction(() => window._game?._saveOwner);
     await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now() + 1000)));
     const click = () => page.evaluate(() => document.getElementById("donut").click());
@@ -75,8 +76,49 @@ const root = path.resolve(__dirname, "..");
       document.querySelectorAll(".combo-donut").length,
     ]), [null, null, 0, null, 0]);
     assert.deepEqual(await totals(), [33, 33]);
+
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.evaluate(() => {
+      const draw = BakeryRenderer.prototype.draw;
+      window.bakeryDraws = 0;
+      BakeryRenderer.prototype.draw = function () {
+        window.bakerySurface = this.ctx.canvas;
+        window.bakeryDraws++;
+        return draw.call(this);
+      };
+      _game.buyItem("cursor");
+    });
+    const draws = () => page.evaluate(() => window.bakeryDraws);
+    await page.clock.runFor(500);
+    assert.ok(await draws() > 5);
+    await page.evaluate(() => _game.openPanel("mine"));
+    const frozen = await draws();
+    const balance = (await totals())[1];
+    await page.evaluate(() => _game.activateMultiplier(2, 90000));
+    await page.clock.runFor(1100);
+    assert.equal(await draws(), frozen);
+    assert.ok((await totals())[1] > balance, "Production must continue behind panels");
+    await page.evaluate(() => {
+      _game.openPanel("baker");
+      _game.networkUI.open("workshop");
+      _game.closePanel();
+    });
+    await page.clock.runFor(600);
+    assert.equal(await draws(), frozen, "Production dialog still covers the scene");
+    await page.evaluate(() => document.querySelector("#production-panel").close());
+    await page.clock.runFor(500);
+    assert.ok(await draws() > frozen + 5, "Canvas must resume after the last panel closes");
+    const surfaceSize = () => page.evaluate(() => [bakerySurface.width, bakerySurface.height]);
+    const size = await surfaceSize();
+    assert.ok(size[0] > 1 && size[1] > 1);
+    const toggleEffects = () => page.evaluate(() => document.getElementById("fx-enabled").click());
+    await toggleEffects();
+    assert.deepEqual(await surfaceSize(), [1, 1]);
+    await toggleEffects();
+    assert.deepEqual(await surfaceSize(), size);
+    assert.ok(await page.isVisible("#bakery-canvas"));
     assert.deepEqual(errors, []);
-    console.log("Click timing, economy, effect pool and combo cleanup passed");
+    console.log("Click timing, economy, combo cleanup, panel pause and Canvas restore passed");
   } finally {
     await browser.close();
   }

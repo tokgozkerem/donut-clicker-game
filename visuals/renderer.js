@@ -2,8 +2,13 @@
 class BakeryRenderer {
   constructor(canvas, anchor) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext("2d");
+    // Keep layout on the DOM canvas. A transferred surface can present frames
+    // without committing the page's layer tree for every animation tick.
+    const surface = typeof OffscreenCanvasRenderingContext2D !== "undefined" &&
+      canvas.transferControlToOffscreen ? canvas.transferControlToOffscreen() : canvas;
+    this.ctx = surface.getContext("2d");
     this.anchor = anchor;
+    this.paused = false;
     this.time = this.frame = this.slow = 0;
     this.last = this.deadline = 0;
     this.tick = this.tick.bind(this);
@@ -20,7 +25,7 @@ class BakeryRenderer {
     this.observer.observe(canvas);
     this.observer.observe(anchor);
     document.addEventListener("visibilitychange", () => this.restart());
-    canvas.addEventListener("contextrestored", () => this.resize());
+    surface.addEventListener("contextrestored", () => this.resize());
   }
 
   set(state) {
@@ -40,7 +45,7 @@ class BakeryRenderer {
     }
     if (previous?.enabled !== state.enabled || previous?.quality !== state.quality) {
       this.resize();
-    } else if (previous.still !== state.still || !this.frame || !state.stage) {
+    } else if (!this.paused && (previous.still !== state.still || !this.frame || !state.stage)) {
       this.restart();
     }
   }
@@ -48,9 +53,10 @@ class BakeryRenderer {
   resize() {
     const s = this.state;
     if (!s || !this.ctx) return;
+    const surface = this.ctx.canvas;
     this.canvas.hidden = !s.enabled;
     if (!s.enabled) {
-      this.canvas.width = this.canvas.height = 1;
+      surface.width = surface.height = 1;
       this.restart();
       return;
     }
@@ -68,10 +74,8 @@ class BakeryRenderer {
       Math.sqrt((this.low ? 480000 : 1800000) / Math.max(1, this.w * this.h)));
     const width = Math.round(this.w * scale);
     const height = Math.round(this.h * scale);
-    if (this.canvas.width !== width || this.canvas.height !== height) {
-      this.canvas.width = width;
-      this.canvas.height = height;
-    }
+    if (surface.width !== width) surface.width = width;
+    if (surface.height !== height) surface.height = height;
     this.ctx.setTransform(scale, 0, 0, scale, 0, 0);
     // Cache geometry and ink at resize, keeping the original stroke order.
     const sugarScale = Math.min(1, this.radius / 115);
@@ -100,13 +104,25 @@ class BakeryRenderer {
     this.restart();
   }
 
+  setPaused(paused) {
+    if (paused === this.paused) return;
+    this.paused = paused;
+    if (paused) {
+      // Keep the last frame under the panel, including partially visible areas.
+      cancelAnimationFrame(this.frame);
+      this.frame = 0;
+    } else {
+      this.restart();
+    }
+  }
+
   restart() {
     if (document.hidden || !this.w || !this.h) this.impact = 0;
     cancelAnimationFrame(this.frame);
     this.frame = this.deadline = this.last = 0;
     if (!this.ctx || !this.state?.enabled || document.hidden || !this.w || !this.h) return;
     this.draw();
-    if (!this.state.still && this.state.stage) this.frame = requestAnimationFrame(this.tick);
+    if (!this.paused && !this.state.still && this.state.stage) this.frame = requestAnimationFrame(this.tick);
   }
 
   tick(now) {
