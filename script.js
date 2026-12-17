@@ -7720,6 +7720,7 @@
           } else {
             this.closeAllMenus("stats-menu");
             statsMenu.classList.remove("hidden");
+            statsMenu.scrollTop = 0;
             this.sounds.play("stats");
             this.updateStatsDisplay();
           }
@@ -7745,6 +7746,7 @@
           } else {
             this.closeAllMenus("information-menu");
             informationMenu.classList.remove("hidden");
+            informationMenu.scrollTop = 0;
             this.sounds.play("tab");
           }
         });
@@ -7792,6 +7794,7 @@
           } else {
             this.closeAllMenus("settings-menu");
             settingsMenu.classList.remove("hidden");
+            settingsMenu.scrollTop = 0;
             this.sounds.play("settings");
           }
         });
@@ -7843,8 +7846,14 @@
           } else {
             this.closeAllMenus("guides-menu");
             guidesMenu.classList.remove("hidden");
+            guidesMenu.scrollTop = 0;
             this.sounds.play("tab");
           }
+        });
+
+        document.getElementById("close-guides-menu").addEventListener("click", () => {
+          guidesMenu.classList.add("hidden");
+          this.sounds.play("close");
         });
 
         guidesMenu.addEventListener("click", (event) => {
@@ -12188,7 +12197,7 @@
           this.selectMobilePage(btn.dataset.page);
         });
       });
-      for (const id of ["close-settings-menu", "close-stats-menu", "close-menu"]) {
+      for (const id of ["close-settings-menu", "close-stats-menu", "close-menu", "close-guides-menu"]) {
         document.getElementById(id)?.addEventListener("click", () => this.closeAllMobileMenus());
       }
       // Header menü butonları için event listener'lar
@@ -12211,30 +12220,12 @@
 
           const target = btn.id;
           this.sounds.play(target === "stats-btn" ? "stats" : target === "settings-btn" ? "settings" : "tab");
-          const statsMenu = document.querySelector("#stats-menu");
-          const settingsMenu = document.querySelector("#settings-menu");
-          const infoMenu = document.querySelector("#information-menu");
+          this.closeMobilePanels();
+          const panel = document.getElementById(btn.getAttribute("aria-controls"));
+          panel.classList.add("mobile-active");
+          panel.scrollTop = 0;
+          if (target === "stats-btn") this.updateStatsDisplay();
           const donutContainer = document.querySelector(".donut-container");
-
-          // Önce tüm menüleri kapat
-          [statsMenu, settingsMenu, infoMenu].forEach((menu) => {
-            menu.classList.remove("mobile-active");
-          });
-
-          // Seçilen menüyü aç
-          switch (target) {
-            case "stats-btn":
-              statsMenu.classList.add("mobile-active");
-              this.updateStatsDisplay();
-              break;
-            case "settings-btn":
-              settingsMenu.classList.add("mobile-active");
-              break;
-            case "info-btn":
-              infoMenu.classList.add("mobile-active");
-              break;
-          }
-
           donutContainer.style.opacity = "0.3";
         });
       });
@@ -12252,9 +12243,7 @@
           this.isMobile &&
           document.querySelector(".header-menu-btn.active") &&
           !e.target.closest(".header-menu") &&
-          !e.target.closest("#stats-menu") &&
-          !e.target.closest("#settings-menu") &&
-          !e.target.closest("#information-menu")
+          !e.target.closest(".bakery-panel")
         ) {
           this.closeAllMobileMenus();
         }
@@ -12268,13 +12257,14 @@
       });
     }
 
-    closeAllMobileMenus() {
-      // Tüm menüleri kapat
-      const menus = ["#stats-menu", "#settings-menu", "#information-menu"];
-      menus.forEach((menuId) => {
-        document.querySelector(menuId).classList.remove("mobile-active");
+    closeMobilePanels() {
+      document.querySelectorAll(".bakery-panel.mobile-active").forEach(panel => {
+        panel.classList.remove("mobile-active");
       });
+    }
 
+    closeAllMobileMenus() {
+      this.closeMobilePanels();
       // Donut container'ı normal opaklığa getir
       document.querySelector(".donut-container").style.opacity = "1";
 
@@ -12308,13 +12298,13 @@
         </div>
         <div class="auto-buyer-controls">
           <label class="switch">
-            <input type="checkbox" data-item="${key}" ${
+            <input type="checkbox" aria-label="Auto-buy ${item.name}" data-item="${key}" ${
               this.autoBuyer.settings[key].enabled ? "checked" : ""
             }>
             <span class="slider round"></span>
           </label>
           <input type="number" 
-            class="threshold-input" 
+            class="threshold-input" aria-label="${item.name} cost multiplier"
             value="${this.autoBuyer.settings[key].threshold}"
             min="1" 
             step="0.1"

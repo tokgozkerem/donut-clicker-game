@@ -36,7 +36,7 @@ body {font-family: var(--display); background: #47251e; overflow: hidden}
   font:550 14px system-ui; color:#e4cec0; min-width:0; padding:10px;
 }
 .header-content button:hover {color:#fff3da; background:#ffdfb510}
-.header-content svg {
+.header-content svg, .panel-heading svg {
   width:18px; height:18px; stroke:currentColor; stroke-width:1.75; stroke-linecap:round;
   stroke-linejoin:round; fill:none;
 }
@@ -113,12 +113,18 @@ body {font-family: var(--display); background: #47251e; overflow: hidden}
 }
 .quest-notification {pointer-events:none; font-family:system-ui}
 
-#settings-menu {background:#321e18; border-color:#946044; font-family:var(--display)}
 #settings-menu [hidden] {display:none}
-#sound-settings, #visual-settings {border:1px solid #9a6342; border-radius:14px; margin:14px 0; padding:8px 14px; color:var(--cream)}
-#sound-settings legend, #visual-settings legend {font-weight:800; color:var(--gold); padding:0 6px}
 #sound-settings label, #visual-settings label {display:flex; align-items:center; justify-content:space-between; min-height:40px; font:600 14px system-ui; cursor:pointer}
-#visual-settings input {width:20px; height:20px; accent-color:#ffb258; cursor:pointer}
+#visual-settings input {
+  appearance:none; width:40px; height:24px; border:0; border-radius:14px; margin:0;
+  background:radial-gradient(circle at 12px center,white 7px,transparent 8px) #765449; cursor:pointer;
+}
+#visual-settings input:checked {
+  background:radial-gradient(circle at 28px center,white 7px,transparent 8px) #eb8745;
+}
+@media (forced-colors:active) {
+  #visual-settings input {appearance:auto}
+}
 #visual-settings small {display:block; color:#ebc69c; text-align:left; font:13px/1.4 system-ui; margin:6px 0}
 #visual-settings label:has(:disabled) {opacity:.55}
 /* Keep long quest lists scrollable without a compositor layer per control. */
@@ -200,7 +206,6 @@ body {font-family: var(--display); background: #47251e; overflow: hidden}
   /* Opaque mobile surfaces need no backdrop pass during panel transitions. */
   .mobile-menu, .header-menu, #section-right.mobile-active, #quests-menu,
   #stats-menu, #settings-menu, #information-menu {backdrop-filter:none}
-  #stats-menu, #information-menu {background-color:#2c1810}
   #section-right.mobile-active {background-color:#2c1810; width:100%; height:calc(100dvh - var(--floor))}
   #upgrade-list {max-height:86px}
   body:has(#section-right.mobile-active) :is(#donut-count.balance,#per-second) {
@@ -224,7 +229,6 @@ body {font-family: var(--display); background: #47251e; overflow: hidden}
   }
   body:has(.mobile-active) #bakery-view {display:none}
   .quest-notification {bottom:calc(var(--floor) + 60px)}
-  #settings-menu.mobile-active {display:block; position:fixed; inset:0; width:100%; max-height:100dvh; height:100dvh; padding:68px 18px 90px}
 }
 @media (max-height:690px) {
   #bakery-name {font-size:13px; margin-top:2.5dvh}
@@ -246,4 +250,104 @@ body {font-family: var(--display); background: #47251e; overflow: hidden}
   #per-second::before {font-size:14px}
   .boost-container {left:calc(100% + 8px); top:0; transform:none}
   .quest-notification {left:auto; right:6px; max-width:24vw; padding:6px; font-size:11px}
+}
+
+/* Header drawers share the bakery's navigation and counter palette. */
+:is(#information-menu,#stats-menu,#settings-menu,#guides-menu).bakery-panel {
+  --line:#ffc59828;
+  --peach:#ffad75;
+  position:fixed; inset:var(--heading) auto 0 0; transform:none; z-index:999;
+  width:clamp(350px,30vw,420px); height:auto; box-sizing:border-box;
+  background:linear-gradient(115deg,#361e19,#241515 80%); color:#ebd5c7;
+  border:0; border-right:1px solid #ffc59859; border-radius:0; padding:0;
+  box-shadow:8px 10px 32px #11070766; overflow:auto; overscroll-behavior:contain;
+  scrollbar-width:thin; scrollbar-color:#925839 transparent;
+  text-align:left; font:500 14px/1.5 system-ui; overflow-wrap:anywhere;
+}
+.bakery-panel .panel-heading {
+  position:sticky; top:0; z-index:1; display:flex; align-items:center;
+  justify-content:space-between; padding:12px 16px 12px 22px;
+  background:#281615; border-bottom:1px solid var(--line);
+}
+.bakery-panel .panel-heading h2 {
+  display:flex; align-items:center; gap:10px; margin:0; padding:0;
+  font:780 22px/1.2 system-ui; letter-spacing:-.04em; color:#fff3e4;
+}
+.panel-heading svg {color:var(--peach); width:21px; height:21px}
+.bakery-panel :is(h2,h3)::after {display:none}
+.panel-heading button {
+  width:40px; height:40px; padding:0; border-radius:12px; cursor:pointer;
+  background:#fff0cc0a; color:#efd3c1; border:1px solid var(--line); font:24px system-ui;
+}
+.panel-heading button:hover {background:#fff0cc1c}
+.bakery-panel :focus-visible {outline:2px solid var(--gold); outline-offset:2px}
+.panel-body {padding:20px 22px 32px}
+.panel-body :is(h3,legend) {
+  font:750 16px/1.4 system-ui; color:var(--peach); text-align:left;
+  margin:22px 0 8px; padding:0; letter-spacing:-.02em;
+}
+.panel-body p {margin:6px 0}
+.panel-body :is(ul,ol) {padding-left:20px}
+.panel-body li + li {margin-top:7px}
+.panel-body li::marker,.panel-body a {color:var(--gold)}
+#about-section h3 {margin-top:0; font-size:20px; color:var(--cream)}
+#about-section .info-action-link,#settings-menu :is(#save-button,#coin-shop) {
+  font:650 14px/1.4 system-ui; background:#ffb378; color:#321a12; box-shadow:none;
+  padding:11px 14px; border:1px solid transparent; border-radius:10px; cursor:pointer;
+}
+#about-section .info-action-reddit,#settings-menu #coin-shop {
+  background:#ffbc8410; border-color:#ffbc8440; color:var(--cream);
+}
+#settings-menu #coin-shop {width:100%; margin-top:16px}
+#about-section .info-action-link:hover,#settings-menu :is(#save-button,#coin-shop):hover {filter:brightness(1.15)}
+#updates-section .update {
+  border:1px solid var(--line); border-radius:14px; background:#ffdfb508;
+  padding:14px; font:inherit;
+}
+#updates-section :is(h4,h5) {margin:0; color:var(--cream); font:700 15px/1.4 system-ui}
+#updates-section :is(ul,p) {font:400 14px/1.5 system-ui; margin:8px 0 0}
+.panel-body summary {color:var(--gold); cursor:pointer; padding:10px 0}
+#updates-section .update-date {color:#d4ad98; font-size:12px}
+#guides-menu .panel-body a {
+  display:flex; align-items:center; gap:14px; padding:18px 4px; background:none;
+  color:#dac0b1; border:0; border-bottom:1px solid var(--line); border-radius:0;
+  font:450 14px/1.45 system-ui;
+}
+#guides-menu a:first-child {padding-top:0}
+#guides-menu a img {width:54px; height:54px; object-fit:contain}
+#guides-menu strong {display:block; color:var(--cream); font-size:17px; margin-bottom:3px}
+#guides-menu a::after {content:"↗"; color:var(--peach); font-size:20px; margin-left:auto}
+#guides-menu a:hover strong {color:var(--peach); text-decoration:underline}
+.balance-summary {
+  display:flex; align-items:center; gap:16px; padding:16px; border-radius:16px;
+  background:linear-gradient(120deg,#a454303f,#ffbc840a); border:1px solid var(--line);
+}
+.balance-summary img {width:68px; height:68px}
+#stats-section #total-donuts {display:block; font-size:28px; letter-spacing:-.04em; color:#fff5e6}
+#stats-section p {
+  display:flex; align-items:center; justify-content:space-between; gap:14px;
+  border-bottom:1px solid var(--line); margin:0; padding:13px 0; font-weight:500; color:inherit;
+}
+#stats-section span {color:var(--cream); font:720 17px system-ui; font-variant-numeric:tabular-nums}
+#settings-menu fieldset,.panel-body .auto-buyer-section {
+  min-width:0; background:none; padding:0 0 12px; margin:0; border:none;
+  border-bottom:1px solid var(--line); border-radius:0;
+}
+#settings-menu legend {margin:0 0 6px}
+#settings-menu #visual-settings {margin-top:16px}
+#settings-menu .save-text {color:#dbbcaa}
+#settings-menu .switch {width:40px; flex:none}
+#settings-menu .slider {background:#765449}
+#settings-menu input:checked + .slider {background:#eb8745}
+#settings-menu input:focus-visible + .slider {outline:2px solid var(--gold)}
+#settings-menu .auto-buyer-toggle {margin-bottom:0}
+#settings-menu .auto-buyer-item {background:#ffdfb509; border:1px solid var(--line)}
+#settings-menu .threshold-input {padding:7px; border-color:var(--line)}
+@media (max-width:768px) {
+  :is(#information-menu,#stats-menu,#settings-menu,#guides-menu).bakery-panel.mobile-active {
+    display:block; inset:58px 0 calc(58px + env(safe-area-inset-bottom));
+    width:100%; height:auto; animation:none; border:0; box-shadow:none;
+  }
+  .bakery-panel .panel-body {max-width:460px; margin:auto; padding-inline:18px}
+  .header-menu-btn {flex:1; padding-block:12px}
 }
