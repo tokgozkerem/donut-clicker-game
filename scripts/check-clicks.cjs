@@ -82,6 +82,7 @@ const root = path.resolve(__dirname, "..");
       const draw = BakeryRenderer.prototype.draw;
       window.bakeryDraws = 0;
       BakeryRenderer.prototype.draw = function () {
+        window.bakeryScene = this;
         window.bakerySurface = this.ctx.canvas;
         window.bakeryDraws++;
         return draw.call(this);
@@ -91,6 +92,26 @@ const root = path.resolve(__dirname, "..");
     const draws = () => page.evaluate(() => window.bakeryDraws);
     await page.clock.runFor(500);
     assert.ok(await draws() > 5);
+    // Exercise cadence changes independently of the test clock's fixed refresh rate.
+    const cadence = await page.evaluate(() => {
+      const scene = window.bakeryScene;
+      let now = 1000;
+      scene.last = now;
+      function sample(hz, frames) {
+        const before = window.bakeryDraws;
+        for (let i = 0; i < frames; i++) {
+          cancelAnimationFrame(scene.frame);
+          now += 1000 / hz;
+          scene.tick(now);
+        }
+        return [window.bakeryDraws - before, Boolean(scene.low)];
+      }
+      const result = [sample(30, 60), sample(60, 130), sample(120, 30)];
+      scene.restart();
+      return result;
+    });
+    assert.deepEqual(cadence, [[60, true], [130, false], [30, false]],
+      "Auto should draw every frame and recover detail when refresh rate returns");
     await page.evaluate(() => _game.openPanel("mine"));
     const frozen = await draws();
     const balance = (await totals())[1];

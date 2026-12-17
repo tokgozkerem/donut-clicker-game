@@ -10,7 +10,7 @@ class BakeryRenderer {
     this.anchor = anchor;
     this.paused = false;
     this.time = this.frame = this.slow = 0;
-    this.last = this.deadline = 0;
+    this.last = 0;
     this.tick = this.tick.bind(this);
     this.impact = this.fill = 0;
     this.toppings = [];
@@ -69,9 +69,7 @@ class BakeryRenderer {
     this.x = target.left + target.width / 2 - rect.left;
     this.y = target.top + target.height / 2 - rect.top;
     this.radius = target.width / 2;
-    const mobile = innerWidth <= 768;
     this.low = s.quality === "low" || (s.quality === "auto" && this.overloaded);
-    this.fps = this.low ? 24 : mobile ? 30 : 60;
     const scale = Math.min(devicePixelRatio, this.low ? 1 : 2,
       Math.sqrt((this.low ? 480000 : 1800000) / Math.max(1, this.w * this.h)));
     const width = Math.round(this.w * scale);
@@ -121,34 +119,31 @@ class BakeryRenderer {
   restart() {
     if (document.hidden || !this.w || !this.h) this.impact = 0;
     cancelAnimationFrame(this.frame);
-    this.frame = this.deadline = this.last = 0;
+    this.frame = this.last = 0;
     if (!this.ctx || !this.state?.enabled || document.hidden || !this.w || !this.h) return;
     this.draw();
     if (!this.paused && !this.state.still && this.state.stage) this.frame = requestAnimationFrame(this.tick);
   }
 
   tick(now) {
-    if (now >= this.deadline - 1) {
-      const elapsed = this.last ? now - this.last : 0;
-      this.last = now;
-      const interval = 1000 / this.fps;
-      this.deadline = now - this.deadline >= interval ? now + interval : this.deadline + interval;
-      const s = this.state;
-      // Sustained missed frames, not a single GC pause, trigger the cheaper path.
-      if (s.quality === "auto" && !this.low) {
-        this.slow = Math.max(0, this.slow + (elapsed > 1800 / this.fps ? 1 : -.25));
-        if (this.slow >= 30) {
-          this.overloaded = true;
-          this.resize();
-          return;
-        }
+    const elapsed = this.last ? now - this.last : 0;
+    this.last = now;
+    const s = this.state;
+    // Follow every browser frame, including on power-saving and high-refresh displays.
+    // Auto adjusts detail only. Require sustained recovery before restoring it.
+    if (s.quality === "auto" && elapsed) {
+      this.slow = Math.min(30, Math.max(0, this.slow + (elapsed > 30 ? 1 : -.25)));
+      if ((!this.low && this.slow === 30) || (this.low && this.slow === 0)) {
+        this.overloaded = !this.low;
+        this.resize();
+        return;
       }
-      const dt = Math.min(64, elapsed) / 1000;
-      this.time += dt * (.55 + s.power * .84) * (s.boost ? 1.65 : 1);
-      this.impact = Math.max(0, this.impact - dt / 1.15);
-      this.fill += (s.fill - this.fill) * (1 - Math.exp(-5 * dt));
-      this.draw();
     }
+    const dt = Math.min(64, elapsed) / 1000;
+    this.time += dt * (.55 + s.power * .84) * (s.boost ? 1.65 : 1);
+    this.impact = Math.max(0, this.impact - dt / 1.15);
+    this.fill += (s.fill - this.fill) * (1 - Math.exp(-5 * dt));
+    this.draw();
     this.frame = requestAnimationFrame(this.tick);
   }
 
