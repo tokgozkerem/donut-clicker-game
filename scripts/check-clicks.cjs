@@ -207,6 +207,16 @@ const root = path.resolve(__dirname, "..");
       "close", "quests", "tab", "close", "settings", "crisp", "wood", "soft",
       "on", "off", "close", "stats", "close", "recipe", "close",
     ]);
+    // A drawer can fit its contents and still overlap the bakery.
+    const bakery = await page.locator("#bakery-view").boundingBox();
+    for (const key of ["info", "guides", "stats", "settings"]) {
+      await page.locator(`#${key}-button`).evaluate(button => button.click());
+      const drawer = page.locator(".bakery-panel:visible");
+      const bounds = await drawer.boundingBox();
+      assert.equal(bounds.x + bounds.width, bakery.x, key);
+      assert.ok(await drawer.evaluate(panel => panel.scrollWidth === panel.clientWidth), key);
+      await drawer.locator(".panel-heading button").evaluate(button => button.click());
+    }
     const effects = await page.evaluate(() => {
       const game = window._game;
       const played = [];
