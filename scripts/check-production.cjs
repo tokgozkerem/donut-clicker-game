@@ -544,7 +544,15 @@ const root = path.resolve(__dirname, "..");
     assert.equal(await hint.innerText(), "Click!");
     // Target the stationary wrapper at the badge, while the image itself pulses.
     const factoryIcon = p.locator('[data-item="factory"] .item-img');
+    await p.hover('.store-item[data-item="cursor"] .item-name');
+    const output = await p.locator('#item-info-panel [data-role="total-output"]').elementHandle();
+    assert.match(await output.innerText(), /Cursor/);
     await factoryIcon.hover();
+    assert.match(await output.innerText(), /Factories/);
+    const panelBox = await p.locator("#item-info-panel").boundingBox();
+    const rowBox = await p.locator('.store-item[data-item="factory"]').boundingBox();
+    assert.equal(panelBox.x + panelBox.width, rowBox.x - 10);
+    assert.ok(panelBox.y >= 0 && panelBox.y + panelBox.height <= p.viewportSize().height);
     await p.waitForFunction(() =>
       document.querySelector("#item-info-panel").innerText.includes("Factories"),
     );

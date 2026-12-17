@@ -6723,8 +6723,42 @@
       const infoPanel = document.getElementById("info-panel");
       infoPanel.style.display = "none";
     }
+    createItemInfoElements() {
+      const name = document.getElementById("item-info-name");
+      name.innerHTML = "<strong></strong>";
+      const cost = document.getElementById("item-info-cost");
+      cost.innerHTML = '<img src="img/donutMoney.webp" alt="donut icon" class="icon" /> <span></span>';
+      const feature = document.getElementById("item-info-feature");
+      const line = role => {
+        const node = document.createElement("div");
+        node.className = "item-info-line";
+        node.dataset.role = role;
+        feature.append(node);
+        return node;
+      };
+      const featureNodes = {
+        perUnit: line("per-unit"),
+        totalOutput: line("total-output"),
+        totalProduced: line("total-produced"),
+        contribution: line("contribution"),
+        upgrades: line("upgrades"),
+        bonus: line("bonus"),
+      };
+      featureNodes.contribution.style.color = "#FFD700";
+      return {
+        name: name.firstElementChild,
+        image: document.getElementById("item-info-image"),
+        owned: document.getElementById("item-info-owned"),
+        cost: cost.lastElementChild,
+        featureNodes,
+        featureCache: {},
+      };
+    }
+
     showItemInfo(itemKey, pinned = false) {
       if (!this.canPresent() || (!pinned && (window.innerWidth <= 768 || this.pinnedDetails))) return;
+      const storeItem = this.domCache.get(itemKey + "StoreItem");
+      const rect = pinned ? null : storeItem.getBoundingClientRect();
       this._hideItemInfo?.();
 
       const item = this.items[itemKey];
@@ -6734,58 +6768,11 @@
       close.hidden = !pinned;
       itemInfoPanel.classList.toggle("pinned", pinned);
 
-      // DOM elementlerini bir kere seç
-      const elements = {
-        name: document.getElementById("item-info-name"),
-        image: document.getElementById("item-info-image"),
-        owned: document.getElementById("item-info-owned"),
-        cost: document.getElementById("item-info-cost"),
-        feature: document.getElementById("item-info-feature"),
-      };
-
-      const imagePath = `${itemKey}.webp`;
-      if (!this.imageCache.has(imagePath)) {
-        const img = new Image();
-        img.src = `img/${imagePath}`;
-        this.imageCache.set(imagePath, img);
-      }
-
-      elements.image.src = this.imageCache.get(imagePath).src;
-      elements.name.innerHTML = `<strong>${item.name}</strong>`;
-      elements.feature.innerHTML = `
-        <div class="item-info-line" data-role="per-unit"></div>
-        <div class="item-info-line" data-role="total-output"></div>
-        <div class="item-info-line" data-role="total-produced"></div>
-        <div class="item-info-line" data-role="contribution" style="color: #FFD700;"></div>
-        <div class="item-info-line" data-role="upgrades"></div>
-        <div class="item-info-line" data-role="bonus"></div>
-      `;
-
-      const featureNodes = {
-        perUnit: elements.feature.querySelector('[data-role="per-unit"]'),
-        totalOutput: elements.feature.querySelector(
-          '[data-role="total-output"]',
-        ),
-        totalProduced: elements.feature.querySelector(
-          '[data-role="total-produced"]',
-        ),
-        contribution: elements.feature.querySelector(
-          '[data-role="contribution"]',
-        ),
-        upgrades: elements.feature.querySelector('[data-role="upgrades"]'),
-        bonus: elements.feature.querySelector('[data-role="bonus"]'),
-      };
-      const featureCache = {
-        cost: "",
-        costColor: "",
-        owned: "",
-        perUnit: "",
-        totalOutput: "",
-        totalProduced: "",
-        contribution: "",
-        upgrades: "",
-        bonus: "",
-      };
+      const elements = this.itemInfoElements ??= this.createItemInfoElements();
+      const { featureNodes, featureCache } = elements;
+      const imagePath = "img/" + itemKey + ".webp";
+      if (elements.image.getAttribute("src") !== imagePath) elements.image.src = imagePath;
+      setTextIfChanged(elements.name, item.name);
 
       const updateItemInfo = () => {
         const production = this.getProductionBreakdown();
@@ -6807,10 +6794,8 @@
           featureCache.cost !== formattedCost ||
           featureCache.costColor !== costColor
         ) {
-          elements.cost.innerHTML = `
-        <img src="img/donutMoney.webp" alt="donut icon" class="icon" />
-        <span style="color: ${costColor};">${formattedCost}</span>
-      `;
+          setTextIfChanged(elements.cost, formattedCost);
+          elements.cost.style.color = costColor;
           featureCache.cost = formattedCost;
           featureCache.costColor = costColor;
         }
@@ -6901,49 +6886,28 @@
         }
       };
 
-      let frameRequest;
-      let lastUpdate = 0;
-      const UPDATE_INTERVAL = this.isMobile ? 320 : 220;
-
-      const tick = (timestamp) => {
-        if (!this.canPresent()) {
-          hidePanel();
-          return;
-        }
-        if (timestamp - lastUpdate >= UPDATE_INTERVAL) {
-          updateItemInfo();
-          lastUpdate = timestamp;
-        }
-        frameRequest = requestAnimationFrame(tick);
-      };
-
-      // İlk güncellemeyi hemen yap
       updateItemInfo();
-      frameRequest = requestAnimationFrame(tick);
+      const timer = setInterval(() => {
+        if (this.canPresent()) updateItemInfo();
+        else hidePanel();
+      }, this.isMobile ? 320 : 220);
 
-      // Panel pozisyonunu ayarla
       itemInfoPanel.style.display = "block";
-      const storeItem = document.querySelector(
-        `.store-item[data-item="${itemKey}"]`,
-      );
-      const rect = storeItem.getBoundingClientRect();
-      const panelRect = itemInfoPanel.getBoundingClientRect();
-
-      // Ekran sınırlarına göre pozisyonla
-      let leftPosition = rect.left - panelRect.width - 10;
-      if (leftPosition < 0) leftPosition = rect.right + 10;
-
-      let topPosition = rect.top;
-      if (topPosition + panelRect.height > window.innerHeight) {
-        topPosition = window.innerHeight - panelRect.height - 10;
+      if (rect) {
+        // Only the unpinned panel has a fixed width. Let CSS resolve its
+        // variable height so switching buildings needs no second layout pass.
+        const width = elements.hoverWidth ??= itemInfoPanel.offsetWidth;
+        const left = rect.left - width - 10;
+        itemInfoPanel.style.left = (left < 0 ? rect.right + 10 : left) + "px";
+        itemInfoPanel.style.top = rect.top + "px";
+        itemInfoPanel.style.translate = `0 min(0px, calc(100vh - ${rect.top + 10}px - 100%))`;
+      } else {
+        itemInfoPanel.style.translate = "";
       }
-
-      itemInfoPanel.style.left = `${leftPosition}px`;
-      itemInfoPanel.style.top = `${topPosition}px`;
 
       // Temizleme işlemi
       const hidePanel = () => {
-        cancelAnimationFrame(frameRequest);
+        clearInterval(timer);
         this.pinnedDetails = false;
         itemInfoPanel.style.display = "none";
         storeItem.removeEventListener("mouseleave", hidePanel);

@@ -73,6 +73,18 @@ class BakeryRenderer {
       this.canvas.height = height;
     }
     this.ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    // Cache geometry and ink at resize, keeping the original stroke order.
+    const sugarScale = Math.min(1, this.radius / 115);
+    let previousInk;
+    for (const p of this.particles) {
+      p.start = this.x + p.drift * this.w;
+      p.width = p.size * sugarScale;
+      p.burstWidth = p.size * (sugarScale * 1.24);
+      // Both the fall and the purchase burst start at particle zero.
+      const ink = p.size < 1.7 ? "#ffdfa7" : p.color;
+      p.inkChange = ink === previousInk ? null : ink;
+      previousInk = ink;
+    }
     // Cache the light falloff; the only per-frame work is placement and opacity.
     this.light ??= this.makeLight();
     this.sheen = this.ctx.createLinearGradient(0, 0, this.w, 0);
@@ -167,17 +179,18 @@ class BakeryRenderer {
   sugar(c, power) {
     const limit = this.low ? 36 : this.w < 480 ? 66 : 124;
     const count = Math.ceil(limit * power);
-    const scale = Math.min(1, this.radius / 115);
+    const opacity = .46 + power * .54;
     c.lineCap = "round";
     for (let i = 0; i < count; i++) {
       const p = this.particles[i];
-      const life = (p.offset + this.time * p.speed) % 1;
-      const x = this.x + p.drift * this.w + Math.sin(life * 7 + i) * 12;
+      const travel = this.time * p.speed;
+      const life = (p.offset + travel) % 1;
       const y = this.h * (.17 + life * .75);
+      const x = p.start + Math.sin(life * 7 + i) * 12;
       // Leave space around the HUD until the sugar reaches the hero.
       const clear = y < this.y - this.radius ? Math.min(1, Math.abs(x - this.x) / this.radius) ** 4 : 1;
-      c.globalAlpha = Math.sin(life * Math.PI) * clear * (.46 + power * .54);
-      this.sprinkle(c, p, x, y, i + this.time * p.speed * 8, scale);
+      c.globalAlpha = Math.sin(life * Math.PI) * clear * opacity;
+      this.sprinkle(c, p, x, y, i + travel * 8, p.width);
     }
     if (this.impact > 0) {
       const t = 1 - this.impact;
@@ -187,16 +200,15 @@ class BakeryRenderer {
         const p = this.particles[i];
         const x = this.x + (i % 2 ? 1 : -1) * this.radius * (.56 + (1 + p.speed * 4) * t);
         const y = this.y + this.radius * (5.8 * t * t - (2.1 + p.offset * 3.3) * t - .27);
-        this.sprinkle(c, p, x, y, i + t * 9, scale * 1.24);
+        this.sprinkle(c, p, x, y, i + t * 9, p.burstWidth);
       }
     }
     c.globalAlpha = 1;
   }
 
-  sprinkle(c, p, x, y, angle, scale) {
-    const d = p.size * scale;
+  sprinkle(c, p, x, y, angle, d) {
     const length = p.size < 1.7 ? .1 : d * 2;
-    c.strokeStyle = p.size < 1.7 ? "#ffdfa7" : p.color;
+    if (p.inkChange) c.strokeStyle = p.inkChange;
     c.lineWidth = d;
     c.beginPath();
     c.moveTo(x, y);
