@@ -1152,6 +1152,7 @@
       this.nextClickTime = 0;
       this.nextEffectTime = 0;
       this.clickEffects = [];
+      this.launchSide = 1;
       this.reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
       this.timeState = this.createTimeState(Date.now());
       this._timeMonotonic = performance.now();
@@ -5448,7 +5449,9 @@
       this.lastClickValue = clickValue;
 
       this.playRandomClickSound();
-      if (!this.reducedMotion.matches && now >= this.nextEffectTime) {
+      if (now >= this.nextEffectTime && !this.reducedMotion.matches &&
+          document.getElementById("fx-enabled")?.checked &&
+          !document.getElementById("fx-motion").checked) {
         this.nextEffectTime = now + 120;
         this.showClickEffect(event.clientX, event.clientY, clickValue);
       }
@@ -7117,10 +7120,18 @@
       this.clickSounds[randomIndex].play();
     }
     showClickEffect(x, y, value) {
-      // Seven pairs cover 800 ms at one effect per 120 ms. Keep nodes mounted
-      // and move them with transforms so playback never reflows the page.
-      let pair = this.clickEffects.length === 7 ? this.clickEffects.shift() : null;
-      if (!pair) {
+      const bounds = this.donut.parentElement.getBoundingClientRect();
+      const size = bounds.width;
+      if (!size) return;
+      const center = bounds.left + size / 2;
+      if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) {
+        x = center;
+        y = bounds.top + size / 2;
+      }
+
+      // Reuse seven sets. Each flight ends before the next reuse at 840 ms.
+      let effect = this.clickEffects.length === 7 ? this.clickEffects.shift() : null;
+      if (!effect) {
         const label = document.createElement("div");
         label.className = "plus-one";
         label.setAttribute("aria-hidden", "true");
@@ -7129,24 +7140,78 @@
         donut.alt = "";
         const images = ["donutNew", "donut5", "chocoDonut"];
         donut.src = `img/${images[this.clickEffects.length % images.length]}-128.webp`;
-        document.body.append(label, donut);
-        pair = { label, donut };
+        const sugar = document.createElement("span");
+        sugar.className = "click-sugar";
+        const shadow = document.createElement("span");
+        shadow.className = "click-shadow";
+        document.body.append(shadow, sugar, donut, label);
+        effect = { label, donut, sugar, shadow };
       }
-      this.clickEffects.push(pair);
-      const { label, donut } = pair;
+      this.clickEffects.push(effect);
+      const { label, donut, sugar, shadow } = effect;
       setTextIfChanged(label, `+${this.formatNumber(value, "count")}`);
-      const origin = `translate(${x}px, ${y}px)`;
+      const origin = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+      const side = this.launchSide;
+      this.launchSide *= -1;
+      const rise = Math.min(120, size * .44);
       label.animate([
-        { transform: origin, opacity: 1 },
-        { transform: `${origin} translateY(-100px)`, opacity: 0 },
-      ], { duration: 800, easing: "ease-out" });
-      const direction = Math.floor(Math.random() * 3) - 1;
-      const dx = direction * (10 + Math.random() * 20);
-      donut.animate([
-        { transform: origin, opacity: 1 },
-        { transform: `${origin} translate(${dx}px, -18px) rotate(15deg)`, opacity: 1, offset: 0.3 },
-        { transform: `${origin} translate(${dx}px, 10px) rotate(45deg)`, opacity: 0 },
-      ], { duration: 500 + Math.random() * 300, easing: "ease-in-out" });
+        { transform: `${origin} translateY(-12px) scale(.65)`, opacity: 1 },
+        { transform: `${origin} translate(${-side * 12}px, ${-rise * .38}px) scale(1.16)`, opacity: 1, offset: .16 },
+        { transform: `${origin} translate(${-side * 23}px, ${-rise * .8}px) scale(1)`, opacity: 1, offset: .58 },
+        { transform: `${origin} translate(${-side * 28}px, ${-rise}px) scale(.9)`, opacity: 0 },
+      ], 550);
+      if (document.getElementById("fx-particles").checked) {
+        sugar.animate([
+          { transform: `${origin} rotate(0deg) scale(.25)`, opacity: 1 },
+          { transform: `${origin} rotate(${side * 24}deg) scale(1.25)`, opacity: 0 },
+        ], { duration: 300, easing: "ease-out" });
+      }
+
+      // Distances in hero diameters, time in seconds. Solve for floor contact,
+      // then retain 24% of vertical speed and reduce sideways drift on impact.
+      const gravity = 16;
+      const peak = .17 + Math.random() * .08;
+      const floor = (bounds.bottom - y) / size + .18;
+      const up = Math.sqrt(2 * gravity * peak);
+      const impact = Math.sqrt(2 * gravity * (peak + floor));
+      const hit = (up + impact) / gravity;
+      const rebound = impact * .24;
+      const end = hit + 2 * rebound / gravity;
+      const landing = center + side * size * (.49 + Math.random() * .12);
+      const speed = (landing - x) / hit;
+      const spin = side * (190 + Math.random() * 140);
+      const scale = Math.min(1.15, size / 240) * (.85 + .15 * Math.random());
+      const frames = [];
+      // Sample both parabolas once. Chrome interpolates transforms without a JS frame loop.
+      const frame = (time, height, stretch, visibility) => {
+        const travel = time <= hit ? time : hit + (time - hit) * .32;
+        const dx = speed * travel;
+        const dy = height * size;
+        const zoom = scale * visibility;
+        frames.push({
+          offset: time / end,
+          transform: `${origin} translate(${dx}px, ${dy}px) scale(${zoom / stretch}, ${zoom * stretch}) rotate(${spin * travel / hit}deg)`,
+          opacity: Math.min(1, visibility * 2),
+        });
+      };
+      for (let i = 0; i < 16; i++) {
+        const t = hit * i / 16;
+        frame(t, t * (gravity * t / 2 - up), i === 15 ? 1.12 : 1, i ? 1 : .25);
+      }
+      frame(hit, floor, .74, 1);
+      for (let i = 1; i <= 8; i++) {
+        const t = (end - hit) * i / 8;
+        frame(hit + t, floor + t * (gravity * t / 2 - rebound), i === 2 ? 1.08 : 1,
+          Math.min(1, (8 - i) / 4));
+      }
+      donut.animate(frames, end * 1000);
+      const ground = `translate(${landing}px, ${y + floor * size + 15 * scale}px) translate(-50%, -50%)`;
+      const drift = speed * (end - hit) * .32;
+      shadow.animate([
+        { transform: `${ground} translateX(${-speed * .09}px) scale(${scale * 1.4})`, opacity: 0 },
+        { transform: `${ground} translateX(0px) scale(${scale})`, opacity: .8, offset: .09 / (.09 + end - hit) },
+        { transform: `${ground} translateX(${drift}px) scale(${scale * .6})`, opacity: 0 },
+      ], { delay: (hit - .09) * 1000, duration: (.09 + end - hit) * 1000 });
     }
 
     restoreTimeState(saved) {

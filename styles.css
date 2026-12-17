@@ -839,21 +839,41 @@ button {
 }
 
 /* Donut düşme animasyonunun genel özellikleri */
+.click-shadow,
+.click-sugar,
 .falling-donut,
 .plus-one {
+  z-index: 3;
   position: fixed;
   top: 0;
   left: 0;
   pointer-events: none;
   opacity: 0;
 }
+.click-shadow {
+  width: 55px;
+  height: 13px;
+  background: radial-gradient(ellipse closest-side, #100505, transparent);
+}
+.click-sugar {
+  width: 5px;
+  height: 9px;
+  border-radius: 4px;
+  box-shadow: -32px -21px #ff92b5, 6px -42px #fff3bb, 37px -13px #66ecdb,
+    29px 22px #ffc14e, -12px 33px #fff6cf, -42px 10px #ffbb52;
+}
 .falling-donut {
+  filter: drop-shadow(0 3px 2px #260d0a99);
   width: 40px;
   height: 40px;
 }
 .plus-one {
-  font-size: 20px;
-  color: #fff;
+  z-index: 4;
+  font-size: clamp(20px, 3dvh, 28px);
+  color: #fff4ce;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 4px #542315;
+  text-shadow: 0 3px 3px #210804aa;
   font-weight: bold;
   white-space: nowrap;
 }
@@ -7591,7 +7611,7 @@ html:not(.allow-ads) :is(.store-top-ad, .ad-container),
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }
   *:not(.combo-donut), *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; }
-  .falling-donut, .plus-one, .catch-effect { display: none !important; }
+  .click-shadow, .click-sugar, .falling-donut, .plus-one, .catch-effect { display: none !important; }
 }
 @media (max-width: 768px) {
   #settings-menu.mobile-active, #stats-menu.mobile-active,

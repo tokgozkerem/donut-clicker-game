@@ -25,13 +25,37 @@ const root = path.resolve(__dirname, "..");
     const click = () => page.evaluate(() => document.getElementById("donut").click());
     const totals = () => page.evaluate(() => [_game.totalClicks, _game.donutCount]);
 
-    for (let i = 0; i < 30; i++) {
+    // Sample the browser's actual transforms. The Playwright clock alone
+    // doesn't advance compositor animations.
+    const flight = await page.evaluate(() => {
+      document.getElementById("donut").click();
+      const sprite = document.querySelector(".falling-donut");
+      const [animation] = sprite.getAnimations();
+      animation.pause();
+      const duration = animation.effect.getTiming().duration;
+      const heights = animation.effect.getKeyframes().map(({ computedOffset }) => {
+        animation.currentTime = computedOffset * duration;
+        const rect = sprite.getBoundingClientRect();
+        return rect.top + rect.height / 2;
+      });
+      animation.cancel();
+      return { duration, heights };
+    });
+    const floor = Math.max(...flight.heights);
+    const contact = flight.heights.indexOf(floor);
+    assert.ok(flight.duration < 840, "Flight must finish before pool reuse");
+    assert.ok(Math.min(...flight.heights) < flight.heights[0] - 20, "Initial upward launch");
+    assert.ok(floor > flight.heights[0] + 60, "Drop below click");
+    assert.ok(Math.min(...flight.heights.slice(contact)) < floor - 5, "Bounce after contact");
+    await page.clock.runFor(30);
+    for (let i = 1; i < 30; i++) {
       await click();
       await page.clock.runFor(i % 2 ? 70 : 30);
     }
     assert.deepEqual(await totals(), [30, 30]);
     assert.equal(await page.locator("#donut-count").textContent(), "30 donuts");
     assert.equal(await page.locator(".plus-one").count(), 7);
+    assert.equal(await page.locator(".click-sugar, .click-shadow").count(), 14);
     assert.deepEqual(await page.locator(".falling-donut").evaluateAll(images =>
       Promise.all(images.map(async image => {
         await image.decode();
