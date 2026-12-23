@@ -40,6 +40,17 @@ const languages = {
     await page.waitForFunction(() => window._game?._saveOwner);
     assert(await page.isVisible("#bakery-canvas"));
     assert.equal(await page.inputValue("#game-language"), "en");
+    const options = await page.locator("#game-language option").evaluateAll(nodes =>
+      nodes.map(option => option.value).sort()
+    );
+    assert.deepEqual(options, Object.keys(languages).sort());
+    const metadata = await page.locator('script[type="application/ld+json"]').allTextContents();
+    for (const type of ["WebSite", "VideoGame"]) {
+      const entry = metadata.map(text => JSON.parse(text)).find(item =>
+        [item["@type"]].flat().includes(type)
+      );
+      assert.deepEqual(entry.inLanguage.slice().sort(), options, type + " language metadata");
+    }
     const missing = await page.evaluate(keys => {
       const source = new Set(keys);
       const unknown = new Set();
