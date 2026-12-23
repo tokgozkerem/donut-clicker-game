@@ -839,21 +839,41 @@ button {
 }
 
 /* Donut düşme animasyonunun genel özellikleri */
+.click-shadow,
+.click-sugar,
 .falling-donut,
 .plus-one {
+  z-index: 3;
   position: fixed;
   top: 0;
   left: 0;
   pointer-events: none;
   opacity: 0;
 }
+.click-shadow {
+  width: 55px;
+  height: 13px;
+  background: radial-gradient(ellipse closest-side, #100505, transparent);
+}
+.click-sugar {
+  width: 5px;
+  height: 9px;
+  border-radius: 4px;
+  box-shadow: -32px -21px #ff92b5, 6px -42px #fff3bb, 37px -13px #66ecdb,
+    29px 22px #ffc14e, -12px 33px #fff6cf, -42px 10px #ffbb52;
+}
 .falling-donut {
+  filter: drop-shadow(0 3px 2px #260d0a99);
   width: 40px;
   height: 40px;
 }
 .plus-one {
-  font-size: 20px;
-  color: #fff;
+  z-index: 4;
+  font-size: clamp(20px, 3dvh, 28px);
+  color: #fff4ce;
+  paint-order: stroke fill;
+  -webkit-text-stroke: 4px #542315;
+  text-shadow: 0 3px 3px #210804aa;
   font-weight: bold;
   white-space: nowrap;
 }
@@ -2508,6 +2528,15 @@ h3::after {
   font-family: "Playpen Sans", cursive;
 }
 
+.farm-tab.discovery-ready { position: relative; }
+.farm-tab.discovery-ready::after {
+  content: "✦";
+  position: absolute;
+  top: -6px;
+  right: 2px;
+  color: #fccb72;
+}
+
 .farm-tab:hover {
   background: rgba(252, 203, 114, 0.1);
   color: #ffeab6;
@@ -2534,6 +2563,71 @@ h3::after {
 
 .farm-tab-content.hidden {
   display: none;
+}
+
+/* Barn and rare companions */
+#farm-sanctuary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 9px 12px;
+  border: 1px solid #fccb7245;
+  border-radius: 10px;
+  background: linear-gradient(110deg, #fccb7214, #ce93d814);
+}
+#farm-sanctuary > div:first-child { flex: 1 1 230px; }
+#farm-sanctuary strong, .farm-habitat strong {
+  display: block;
+  color: #fccb72;
+  font-size: .75rem;
+}
+#farm-sanctuary span, .farm-habitat small {
+  display: block;
+  margin-top: 3px;
+  color: #ffeab6d9;
+  font-size: .68rem;
+  line-height: 1.4;
+}
+.farm-companions { display: flex; gap: 5px; }
+.farm-companions button {
+  width: 34px;
+  height: 34px;
+  padding: 3px;
+  border-radius: 50%;
+  border: 1px solid #ce93d8;
+  background: #482d44;
+  cursor: pointer;
+}
+.farm-companions img { width: 100%; height: 100%; object-fit: contain; }
+.farm-companions button:disabled { filter: grayscale(1); opacity: .42; cursor: default; }
+.farm-companions button[aria-pressed=true] {
+  border: 2px solid #fccb72;
+  box-shadow: 0 0 8px #fccb7266;
+}
+.farm-habitat {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 7px;
+  background: #25150961;
+}
+.farm-habitat[data-level="3"] strong { color: #efbaff; }
+.farm-habitat progress { width: 100%; height: 7px; accent-color: #fccb72; }
+.farm-habitat [data-stall] { grid-column: 1 / -1; }
+.farm-habitat [hidden] { display: none; }
+.farm-habitat .farm-btn { white-space: normal; min-height: 28px; }
+.farm-habitat [data-stall][aria-pressed=true] { color: #b4e7a5; }
+.farm-habitat button:focus-visible, .farm-companions button:focus-visible {
+  outline: 2px solid #ffeab6;
+  outline-offset: 2px;
+}
+@container (max-width: 290px) {
+  .farm-habitat { grid-template-columns: 1fr; }
 }
 
 /* Barn layout */
@@ -7599,7 +7693,7 @@ html:not(.allow-ads) :is(.store-top-ad, .ad-container),
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; }
   *:not(.combo-donut), *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; }
-  .falling-donut, .plus-one, .catch-effect { display: none !important; }
+  .click-shadow, .click-sugar, .falling-donut, .plus-one, .catch-effect { display: none !important; }
 }
 @media (max-width: 768px) {
   #settings-menu.mobile-active, #stats-menu.mobile-active,

@@ -246,6 +246,103 @@ const root = path.resolve(__dirname, "..");
       g.settleTime(Date.now(),1800);
       if (new Set(f.animals.map(a => a.name)).size !== 6) throw Error("duplicate offspring name");
     });
+    // New run, one hen, no mastery speed bonuses. Walk the player-facing upgrade path.
+    await page.evaluate(() => {
+      const g = _game;
+      g.totalDonutsEarned = g.nextPrestigeThreshold;
+      g.performPrestige();
+      g.creditDonuts(1e6);
+      g.buyItem("farm");
+      g.openPanel("farm");
+    });
+    await page.click('.farm-tab[data-tab="barn"]');
+    await page.click('[data-buy="chicken"]');
+    const hen = page.locator('[data-habitat="chicken"]');
+    const action = hen.locator("[data-action]");
+    assert(await action.isDisabled());
+    await page.evaluate(() => {
+      const g = _game, f = g.farmState;
+      f.animals[0].traits = [];
+      g.settleTime(Date.now(), 136);
+      g.network.state.pin = "egg";
+      if (g.habitatAction("chicken","upgrade")) throw Error("spent reserved egg");
+      g.network.state.pin = null;
+      g.updateFarmDisplay();
+    });
+    await action.click();
+    await page.evaluate(() => {
+      const g = _game, f = g.farmState;
+      if (f.storage.egg >= 1 || g.getProductionModifier("chicken") !== 1.25)
+        throw Error("habitat price or output");
+      g.settleTime(Date.now(), 217);
+      g.updateFarmDisplay();
+    });
+    await action.click();
+    await hen.locator("[data-stall]").click();
+    await page.evaluate(() => {
+      const g = _game, f = g.farmState;
+      const cap = g.getEffectiveStorageCap("egg");
+      f.storage.egg = cap;
+      g.settleTime(Date.now(), 100);
+      if (f.storage.egg !== cap || f.habitats.chicken.produced >= 1 ||
+          g.habitatAction("chicken","discover")) throw Error("full storage advanced discovery");
+      g.network.state.pin = "egg";
+    });
+    await hen.locator("[data-stall]").click();
+    await page.evaluate(() => {
+      const g = _game, f = g.farmState;
+      const xp = f.mastery.xp, crates = f.crates.length;
+      g.tickAutoCollect();
+      if (Math.floor(f.storage.egg) !== 1 || f.mastery.xp !== xp || f.crates.length !== crates)
+        throw Error("stall reserve or manual rewards");
+      g.network.state.pin = null;
+      g.timeState.inactive = true;
+      g.settleTime(Date.now(), 36 * 41 / g.OFFLINE_EFFICIENCY);
+      g.timeState.inactive = false;
+      if (f.habitats.chicken.produced !== 40 || f.storage.egg >= g.getEffectiveStorageCap("egg"))
+        throw Error("offline stall or discovery");
+      g.updateFarmDisplay();
+    });
+    const baseCps = await page.evaluate(() => _game.totalPerSecond);
+    await action.click();
+    await page.evaluate(base => {
+      const g = _game, f = g.farmState;
+      if (Math.abs(g.totalPerSecond / base - 1.02) > 1e-8 ||
+          g.getProductionModifier("chicken") !== 1.875 ||
+          g.habitatAction("chicken","discover")) throw Error("companion bonus");
+      g.items.farm.count = 5;
+      g.buyAnimal("cow");
+      f.animals.at(-1).traits = [];
+      f.storage.milk = 9;
+      g.habitatAction("cow","upgrade");
+      g.habitatAction("cow","stall");
+      g.settleTime(Date.now(), 72 * 41);
+      if (!g.habitatAction("cow","discover") || f.companion !== "chicken")
+        throw Error("second discovery replaced leader");
+      g.updateFarmDisplay();
+    }, baseCps);
+    await page.click('.farm-companions [data-type="cow"]');
+    await page.evaluate(() => {
+      const g = _game;
+      if (g.getProductionModifier("cow") !== 1.875 || g.getProductionModifier("chicken") !== 1.25)
+        throw Error("leader effects stacked");
+      g.totalDonutsEarned = g.nextPrestigeThreshold;
+      g.performPrestige();
+    });
+    await page.reload();
+    await page.waitForFunction(() => window._game?._saveOwner);
+    await page.evaluate(() => {
+      const g = _game, f = g.farmState;
+      if (f.companion !== "cow" || f.animals.length || f.habitats.chicken.level !== 3 ||
+          g.getProductionModifiers().companionMultiplier !== 1.04) throw Error("sanctuary reset");
+      const data = {donutCount:0,items:g.items,farmState:structuredClone(f)};
+      if (!g.isValidSaveData(data)) throw Error("valid habitat save rejected");
+      data.farmState.habitats.chicken.level = 4;
+      if (g.isValidSaveData(data)) throw Error("invalid habitat level");
+      delete data.farmState.habitats;
+      delete data.farmState.companion;
+      if (!g.isValidSaveData(data)) throw Error("legacy farm rejected");
+    });
     assert.deepEqual(errors, []);
     console.log("Farm regression checks passed");
   } finally { await browser.close(); }

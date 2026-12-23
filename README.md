@@ -84,12 +84,27 @@ In Machinery, spend processed goods on permanent improvements. Industrial
 Conveyor cuts new orders' work by 10%, Storage Racks add five slots per
 product, and Precision Drive reduces the Rush cost to 30% of one Factory.
 
+## Farm Sanctuary
+
+[Farm roadmap and architecture decisions (Turkish)](FARM_ROADMAP.md)
+
+Click an owned Farm image and buy an animal in Barn. Spend 3 unreserved
+goods of its species to raise output by 25%, then 6 more to open a stall.
+Stalls sell surplus at full storage while the herd is present. Pause sales to
+save up for orders. Mastery 13 with 60 farms or an active QOL buff still
+allows earlier sales at 80%. Automatic sales earn no manual XP or crates.
+
+Produce 40 more units after opening a stall and select Discover in Barn.
+Each of five companions adds 2% to the shared building production multiplier.
+Choose one leader to multiply its species’ output by 1.5. Habitats, discovery
+progress and companions survive prestige. Animals and goods reset.
+
 ## Production tools
 
 Use the Baker recipe book, Mine workshop or the Logistic Center, Power Plant
 and Portal images to access their tools. Specials consume real farm stock and Baker ingredients.
 Process Cream and Alloy at the Factory, then use Alloy at the Mine Workshop.
-Dispatch is opt-in. It replaces 80% auto-collect for the goods covered by
+Dispatch is opt-in. It replaces automatic Farm sales for the goods covered by
 enabled rules. Pin a recipe, order or contract to protect its stock.
 
 Power a building or the processing line. Start a ten-minute Festival Order

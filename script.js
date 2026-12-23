@@ -1,4 +1,6 @@
 (function () {
+  const habitatCosts = [3, 6];
+  const discoveryTarget = 40;
   const numberSuffixes = [
     [1e48, "quindecillion"],
     [1e45, "quattuordecillion"],
@@ -190,6 +192,102 @@
     factory: "Click to process goods and upgrade your machinery!",
   };
 
+  class GameSounds {
+    // Start frame and length in the 44.1 kHz master, before browser resampling.
+    static clips = {
+      soft: [0, 4540],
+      crisp: [4981, 4540],
+      wood: [9962, 8245],
+      quests: [18648, 13757],
+      settings: [32846, 10097],
+      stats: [43384, 7627],
+      tab: [51452, 4540],
+      close: [56433, 6084],
+      on: [62958, 8245],
+      off: [71644, 9789],
+      recipe: [81874, 16624],
+      building: [98939, 17109],
+      upgrade: [116489, 32192],
+      ready: [149122, 20284],
+      reward: [169847, 42599],
+      combo: [212887, 15521],
+      save: [228849, 14596],
+      prestige: [243886, 61518],
+      milestone: [305845, 31000],
+    };
+
+    static defaultVolume = 0.5;
+    _volume = GameSounds.defaultVolume;
+    click = "soft";
+    lastReady = -Infinity;
+
+    constructor() {
+      if (window.AudioContext) this.load();
+    }
+
+    load() {
+      // One download for all cues. Decode independently of autoplay permission.
+      this.loading = fetch("sounds/bakery.wav")
+        .then(response => {
+          if (!response.ok) throw new Error("Audio unavailable");
+          return response.arrayBuffer();
+        })
+        .then(bytes => new OfflineAudioContext(1, 1, 44100).decodeAudioData(bytes))
+        .catch(() => {
+          this.retryAt = performance.now() + 30000;
+          this.loading = null;
+          return null;
+        });
+    }
+
+    get volume() {
+      return this._volume;
+    }
+
+    // The loudest sample peaks at 0.45, leaving room for 6 dB of gain.
+    get gain() {
+      return this.volume * 2;
+    }
+
+    set volume(value) {
+      this._volume = value;
+      if (this.output) {
+        this.output.gain.setTargetAtTime(this.gain, this.context.currentTime, 0.004);
+      }
+    }
+
+    async play(effect) {
+      if (!this.volume || document.hidden || !window.AudioContext) return;
+      const now = performance.now();
+      if (effect === "ready") {
+        if (!this.context || now - this.lastReady < 800) return;
+        this.lastReady = now;
+      }
+      try {
+        if (!this.context) {
+          this.context = new AudioContext();
+          this.output = this.context.createGain();
+          this.output.gain.value = this.gain;
+          this.output.connect(this.context.destination);
+        }
+        const context = this.context;
+        const requestedAt = performance.now();
+        if (context.state === "suspended" && context instanceof AudioContext) await context.resume();
+        if (!this.loading && now >= this.retryAt) this.load();
+        const buffer = await this.loading;
+        // Don't replay a backlog of taps after a slow download or tab switch.
+        if (!buffer || document.hidden || !this.volume || performance.now() - requestedAt > 250) return;
+        const [start, length] = GameSounds.clips[effect === "click" ? this.click : effect];
+        const source = context.createBufferSource();
+        source.buffer = buffer;
+        source.connect(this.output);
+        source.start(0, start / 44100, length / 44100);
+      } catch {
+        // Audio permission or device failure must not interrupt gameplay.
+      }
+    }
+  }
+
   class Game {
     constructor() {
       this.currentVersion = "1.8.0";
@@ -250,12 +348,7 @@
         "Bells & Butter",
         "Mulled Spice Crust",
       ];
-      this.clickSounds = [
-        new Audio("sounds/click1.mp3"),
-        new Audio("sounds/click2.mp3"),
-        new Audio("sounds/click3.mp3"),
-        new Audio("sounds/click4.mp3"),
-      ];
+      this.sounds = new GameSounds();
       this.upgrades = window.DonutClickerContent.createUpgradeDefinitions();
       this.items = window.DonutClickerContent.createBuildingDefinitions();
       this.baseItemProductions = Object.fromEntries(
@@ -281,6 +374,7 @@
         chicken: {
           name: "Chicken",
           good: "egg",
+          companion: "Sunrise Hen",
           prodInterval: 45,
           baseCost: 1500,
           costMult: 1.22,
@@ -291,6 +385,7 @@
         cow: {
           name: "Cow",
           good: "milk",
+          companion: "Moonbell Cow",
           prodInterval: 90,
           baseCost: 15000,
           costMult: 1.25,
@@ -301,6 +396,7 @@
         sheep: {
           name: "Sheep",
           good: "wool",
+          companion: "Cloud Ram",
           prodInterval: 150,
           baseCost: 75000,
           costMult: 1.28,
@@ -311,6 +407,7 @@
         bees: {
           name: "Bees",
           good: "honey",
+          companion: "Amber Queen",
           prodInterval: 30,
           baseCost: 600000,
           costMult: 1.3,
@@ -321,6 +418,7 @@
         pigs: {
           name: "Pigs",
           good: "truffle",
+          companion: "Orchard Boar",
           prodInterval: 300,
           baseCost: 6000000,
           costMult: 1.35,
@@ -836,9 +934,6 @@
       this.setupPrestigeModal();
 
       this.updateDisplay();
-      this.clickSounds.forEach((sound) => {
-        sound.volume = 0.1;
-      });
       this.questPagination = {
         itemsPerPage: 5,
         currentPage: 1,
@@ -1017,11 +1112,6 @@
           totalClicks: 0,
         },
       };
-      this.questUIRefreshInterval = 1000;
-      this._lastQuestUIRefresh = 0;
-      this.questUILiveUpdateInterval = 200;
-      this._lastQuestUILiveUpdate = 0;
-      this.isHoveringQuestMenu = false;
 
       // Legacy quests object for backward compatibility during migration
       this.quests = {};
@@ -1157,6 +1247,7 @@
       this.nextClickTime = 0;
       this.nextEffectTime = 0;
       this.clickEffects = [];
+      this.launchSide = 1;
       this.reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
       this.timeState = this.createTimeState(Date.now());
       this._timeMonotonic = performance.now();
@@ -1397,6 +1488,9 @@
 
     cacheElements() {
       this.domCache.set("counter", document.getElementById("donut-count"));
+      this.domCache.set("balance", document.getElementById("bakery-balance"));
+      this.balanceFormat = new Intl.NumberFormat("en-US");
+      this.compactBalance = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 2 });
       this.domCache.set(
         "perSecondDisplay",
         document.getElementById("per-second"),
@@ -1540,7 +1634,14 @@
       this._counterDirty = false;
       const count = Math.floor(this.donutCount);
       if (this.lastUpdateValues.donutCount === count) return;
-      setTextIfChanged(this.domCache.get("counter"), `${this.formatNumber(count, "count")} donuts`);
+      const balance = this.domCache.get("balance");
+      if (balance) {
+        const text = count >= 1e15 ? count.toExponential(2)
+          : (count < 1e10 ? this.balanceFormat : this.compactBalance).format(count);
+        setTextIfChanged(balance, text);
+      } else {
+        setTextIfChanged(this.domCache.get("counter"), `${this.formatNumber(count, "count")} donuts`);
+      }
       this.lastUpdateValues.donutCount = count;
     }
 
@@ -1771,11 +1872,13 @@
       const globalUpgradeMultiplier =
         this.getDonutUpgradeProductionMultiplier();
       const masteryMultiplier = this.farmState?.mastery?.level >= 20 ? 1.05 : 1;
+      const companionMultiplier = 1 + this.discoveredCompanions() * 0.02;
       const temporaryMultiplier = questMultiplier * legacyMultiplier;
       return {
         prestigeMultiplier,
         globalUpgradeMultiplier,
         masteryMultiplier,
+        companionMultiplier,
         questMultiplier,
         legacyMultiplier,
         temporaryMultiplier,
@@ -1843,7 +1946,7 @@
     calculateProductionBreakdown(now = this.getProductionQueryTime()) {
       const modifiers = this.getProductionModifiers(now);
       const globalMultiplier =
-        modifiers.globalUpgradeMultiplier * modifiers.masteryMultiplier;
+        modifiers.globalUpgradeMultiplier * modifiers.masteryMultiplier * modifiers.companionMultiplier;
       const boostedMultiplier =
         globalMultiplier *
         modifiers.prestigeMultiplier *
@@ -2211,10 +2314,10 @@
           this.getProductionModifier(type, false) / def.prodInterval;
         const cycles = this.getFarmCareCycles(type);
         const rate = normalRate * (cycles > 0 ? fs.careBonus.modifier : 1);
-        const threshold =
-          this.canAutoCollect() && !this.network.manages(def.good)
-            ? Math.min(cap, Math.max(cap * 0.8, this.network.reserved(def.good) + 1))
-            : cap;
+        const saleAt = this.farmSaleThreshold(type, cap);
+        const threshold = saleAt < cap
+          ? Math.min(cap, Math.max(saleAt, this.network.reserved(def.good) + 1))
+          : cap;
         if (rate > 0) {
           boundary(
             now +
@@ -2458,6 +2561,10 @@
     createDefaultFarmState() {
       return {
         farmVersion: 1,
+        habitats: Object.fromEntries(Object.keys(this.farmAnimalDefs).map(type =>
+          [type, { level: 0, produced: 0, paused: false }]
+        )),
+        companion: null,
         animals: [],
         storage: { egg: 0, milk: 0, wool: 0, honey: 0, truffle: 0 },
         feedPlans: {
@@ -2673,6 +2780,8 @@
 
     getProductionModifier(animalType, includeCare = true, feedPlan = this.farmState.feedPlans[animalType]) {
       let mod = 1;
+      if (this.farmState.habitats[animalType].level >= 1) mod *= 1.25;
+      if (this.farmState.companion === animalType) mod *= 1.5;
       if (feedPlan === "ration") mod *= 0.7;
       else if (feedPlan === "premium") mod *= 1.4;
       // Mastery production bonuses
@@ -2781,7 +2890,17 @@
           producingSeconds[type] =
             (careRate > 0 ? careGoods / (animals.length * careRate) : 0) +
             (normalRate > 0 ? normalGoods / (animals.length * normalRate) : 0);
-          fs.storage[good] += careGoods + normalGoods;
+          const produced = careGoods + normalGoods;
+          fs.storage[good] += produced;
+          // Count actual output only. Sales, crate rewards and refunds never advance discovery.
+          const habitat = fs.habitats[type];
+          if (habitat.level === 2 && habitat.produced < discoveryTarget) {
+            habitat.produced += produced;
+            if (habitat.produced >= discoveryTarget - 1e-8) {
+              habitat.produced = discoveryTarget;
+              this.showFarmNotification(def.name + " discovery ready in Barn!");
+            }
+          }
         }
       } catch (e) {
         console.error("[Farm] production error:", e);
@@ -4268,15 +4387,21 @@
         (this.getFarmCount() >= 60 && this.farmState.mastery.level >= 13);
     }
 
+    // Dispatch owns configured goods. Mastery and QOL still sell earlier than a basic stall.
+    farmSaleThreshold(type, cap) {
+      const habitat = this.farmState.habitats[type];
+      if (habitat.paused || this.network.manages(this.farmAnimalDefs[type].good)) return Infinity;
+      if (this.canAutoCollect()) return cap * 0.8;
+      return habitat.level >= 2 && this.farmState.animals.some(a => a.type === type) ? cap : Infinity;
+    }
+
     tickAutoCollect() {
       const fs = this.farmState;
-      if (!this.canAutoCollect()) return;
       for (const [type, def] of Object.entries(this.farmAnimalDefs)) {
         const good = def.good;
         const cap = this.getEffectiveStorageCap(good);
-        if (this.network.manages(good)) continue;
-        if (fs.storage[good] >= cap * 0.8 - 1e-8 && fs.storage[good] > 0) {
-          // Auto-sell when storage >= 80% (no crate drop for auto)
+        const threshold = this.farmSaleThreshold(type, cap);
+        if (fs.storage[good] >= (threshold === cap ? cap : threshold - 1e-8)) {
           this.sellFarmSurplus(good, this.network.available(good));
         }
       }
@@ -4353,6 +4478,136 @@
       return tips[key] || "";
     }
 
+    discoveredCompanions() {
+      let count = 0;
+      const habitats = this.farmState?.habitats;
+      for (const type in habitats) if (habitats[type].level === 3) count++;
+      return count;
+    }
+
+    habitatAction(type, action) {
+      this.settleBeforeMutation();
+      if (!Object.hasOwn(this.farmAnimalDefs, type)) return false;
+      const fs = this.farmState, h = fs.habitats[type], def = this.farmAnimalDefs[type];
+      if (action === "lead") {
+        if (h.level !== 3 || fs.companion === type) return false;
+        fs.companion = type;
+      } else if (action === "pause") {
+        if (h.level < 2 || this.network.manages(def.good)) return false;
+        h.paused = !h.paused;
+      } else {
+        if (this.getFarmCount() < def.unlockFC || !fs.animals.some(a => a.type === type)) return false;
+        if (action === "discover") {
+          if (h.level !== 2 || h.produced < discoveryTarget) return false;
+          h.level = 3;
+          fs.companion ??= type;
+          this.showFarmNotification(def.companion + " joined! +2% permanent CpS.");
+        } else {
+          const cost = habitatCosts[h.level];
+          if (!cost || action !== (h.level === 0 ? "upgrade" : "stall") ||
+              this.network.available(def.good) < cost) return false;
+          fs.storage[def.good] -= cost;
+          h.level++;
+          this.showFarmNotification(def.name + (h.level === 1
+            ? " habitat upgraded! +25% output."
+            : " stall open! Produce " + discoveryTarget + " more to discover a companion."));
+        }
+      }
+      this.invalidateProductionSnapshot();
+      this.updateDisplay(true);
+      this.updateFarmDisplay();
+      this.requestSave();
+      return true;
+    }
+
+    updateHabitats(grid) {
+      const fs = this.farmState;
+      const total = this.discoveredCompanions();
+      const summary = document.getElementById("farm-sanctuary");
+      const lead = this.farmAnimalDefs[fs.companion];
+      const portraits = summary.querySelector(".farm-companions");
+      if (!portraits.children.length) {
+        for (const [type, def] of Object.entries(this.farmAnimalDefs)) {
+          const button = document.createElement("button");
+          button.dataset.type = type;
+          button.onclick = () => this.habitatAction(type, "lead");
+          const icon = document.createElement("img");
+          icon.src = "img/farm" + type[0].toUpperCase() + type.slice(1) + ".webp";
+          icon.alt = def.name;
+          button.append(icon);
+          portraits.append(button);
+        }
+      }
+      for (const button of portraits.children) {
+        const type = button.dataset.type;
+        const def = this.farmAnimalDefs[type];
+        const unlocked = fs.habitats[type].level === 3;
+        const active = type === fs.companion;
+        const title = !unlocked ? def.name + " · undiscovered" : def.companion +
+          (active ? " · leading" : " · lead for ×1.5 " + def.good);
+        if (button.title !== title) {
+          button.title = title;
+          button.setAttribute("aria-label", title);
+          button.disabled = !unlocked;
+          button.setAttribute("aria-pressed", String(active));
+        }
+      }
+      setTextIfChanged(summary.querySelector("strong"),
+        `Sanctuary · ${total}/${portraits.children.length} · +${total * 2}% CpS`);
+      setTextIfChanged(summary.querySelector("span"), !fs.animals.length
+        ? "Buy an animal to start producing goods. Spend them here to improve its habitat."
+        : lead ? lead.companion + " leads · ×1.5 " + lead.good + " output. Only one leader at a time."
+        : "Upgrade a habitat, open a stall, then produce " + discoveryTarget + " more goods to find a rare companion.");
+      for (const panel of grid.querySelectorAll("[data-habitat]")) {
+        const type = panel.dataset.habitat, def = this.farmAnimalDefs[type], h = fs.habitats[type];
+        const managed = this.network.manages(def.good);
+        const toggle = panel.querySelector("[data-stall]");
+        toggle.hidden = h.level < 2;
+        if (!toggle.hidden) {
+          toggle.disabled = managed;
+          toggle.setAttribute("aria-pressed", String(!managed && !h.paused));
+          setTextIfChanged(toggle, managed ? "Dispatch controls sales" : h.paused ? "Resume auto-sale"
+            : this.canAutoCollect() ? "Auto-sale at 80% · Pause" : "Auto-sale at full · Pause");
+        }
+        const button = panel.querySelector("[data-action]");
+        const meter = panel.querySelector("progress");
+        const label = panel.querySelector("strong");
+        const detail = panel.querySelector("small");
+        const action = ["upgrade", "stall", "discover", "lead"][h.level];
+        button.dataset.action = action;
+        panel.dataset.level = h.level;
+        meter.hidden = h.level === 3;
+        let title, hint, text, ready;
+        if (h.level < 2) {
+          const cost = habitatCosts[h.level], free = this.network.available(def.good);
+          title = h.level === 0 ? "Habitat · +25% output" : "Market stall · auto-sell surplus";
+          hint = free + " " + def.good + " available" +
+            (this.network.reserved(def.good) ? " · reserved stock protected" : "");
+          text = "Spend " + cost + " " + def.good;
+          meter.max = cost;
+          meter.value = Math.min(free, cost);
+          ready = free >= cost;
+        } else if (h.level === 2) {
+          title = "Rare companion · +2% CpS";
+          hint = Math.floor(h.produced) + "/" + discoveryTarget + " " + def.good + " produced";
+          text = "Discover";
+          meter.max = discoveryTarget;
+          meter.value = h.produced;
+          ready = h.produced >= discoveryTarget;
+        } else {
+          title = def.companion;
+          ready = fs.companion !== type;
+          hint = "+2% permanent CpS · " + (ready ? "Lead for ×1.5 output" : "×1.5 output active");
+          text = ready ? "Make leader" : "Leading";
+        }
+        setTextIfChanged(label, title);
+        setTextIfChanged(detail, hint);
+        meter.setAttribute("aria-label", def.name + " " + title);
+        setTextIfChanged(button, text);
+        button.disabled = !ready;
+      }
+    }
+
     // --- Display Updates ---
     isFarmPanelOpen() {
       if (!this.canPresent()) return false;
@@ -4372,6 +4627,13 @@
         if (!this.isFarmPanelOpen()) return;
         const fc = this.getFarmCount();
         if (fc < 1) return;
+        const ready = Object.values(this.farmState.habitats).some(
+          h => h.level === 2 && h.produced >= discoveryTarget
+        );
+        const barnTab = document.querySelector('.farm-tab[data-tab="barn"]');
+        if (barnTab.classList.toggle("discovery-ready", ready)) {
+          barnTab.setAttribute("aria-label", "Barn · discovery ready");
+        } else barnTab.removeAttribute("aria-label");
         // Only update the active tab for performance
         if (this.farmActiveTab === "barn") this.updateFarmBarnTab();
         else if (this.farmActiveTab === "contracts")
@@ -4397,11 +4659,13 @@
         grid.querySelector(".farm-type-block")
       ) {
         this._partialUpdateBarnTab(grid, storageSection);
+        this.updateHabitats(grid);
         return;
       }
 
       // Full render (first time or after structural change)
       this._fullRenderBarnTab(grid, storageSection);
+      this.updateHabitats(grid);
       grid.dataset.rosterSignature = signature;
     }
 
@@ -4491,7 +4755,13 @@
                   <img src="img/donutMoney.webp" class="donut-money-icon" /> ${this.formatNumber(cost)}
                 </button>
               </div>
-              ${unlocked && owned.length ? this.renderFeedPlans(type, fc) : ""}
+              ${unlocked && owned.length ? `
+                <div class="farm-habitat" data-habitat="${type}">
+                  <div><strong></strong><small></small><progress></progress></div>
+                  <button class="farm-btn" data-action="" onclick="window._game.habitatAction('${type}',this.dataset.action)"></button>
+                  <button class="farm-btn" data-stall onclick="window._game.habitatAction('${type}','pause')"></button>
+                </div>
+                ${this.renderFeedPlans(type, fc)}` : ""}
             </div>
             ${isExpanded ? this.renderAnimalRoster(type, owned) : ""}
           </div>
@@ -5376,6 +5646,7 @@
       const tabs = document.querySelectorAll(".farm-tab");
       tabs.forEach((tab) => {
         tab.addEventListener("click", () => {
+          if (!tab.classList.contains("active")) this.sounds.play("tab");
           tabs.forEach((t) => t.classList.remove("active"));
           tab.classList.add("active");
           const tabName = tab.dataset.tab;
@@ -5452,8 +5723,10 @@
       this.creditDonuts(clickValue);
       this.lastClickValue = clickValue;
 
-      this.playRandomClickSound();
-      if (!this.reducedMotion.matches && now >= this.nextEffectTime) {
+      this.sounds.play("click");
+      if (now >= this.nextEffectTime && !this.reducedMotion.matches &&
+          document.getElementById("fx-enabled")?.checked &&
+          !document.getElementById("fx-motion").checked) {
         this.nextEffectTime = now + 120;
         this.showClickEffect(event.clientX, event.clientY, clickValue);
       }
@@ -5664,6 +5937,7 @@
         this.updateDisplay();
         this.showUpgrades();
         this.requestSave(isAutomatic ? 15000 : 1000);
+        if (!isAutomatic) this.sounds.play("building");
       }
     }
     isUpgradeUnlocked(itemKey, upgrade) {
@@ -5697,6 +5971,7 @@
       if (this.donutCount >= upgrade.cost && !upgrade.purchased) {
         this.donutCount -= upgrade.cost;
         upgrade.purchased = true;
+        this.sounds.play("upgrade");
 
         // Her upgrade sonrası click value'yu yeniden hesapla
         this.clickValue = this.calculateClickValue();
@@ -5728,26 +6003,20 @@
       // Modal'ı aç
       recipeBookBtn.addEventListener("click", () => {
         modal.classList.add("show");
+        this.sounds.play("recipe");
         this.updateRecipeBook();
       });
 
-      // Modal'ı kapat
-      closeBtn.addEventListener("click", () => {
+      const close = () => {
         modal.classList.remove("show");
+        this.sounds.play("close");
+      };
+      closeBtn.addEventListener("click", close);
+      modal.addEventListener("click", e => {
+        if (e.target === modal) close();
       });
-
-      // Modal dışına tıklandığında kapat
-      modal.addEventListener("click", (e) => {
-        if (e.target === modal) {
-          modal.classList.remove("show");
-        }
-      });
-
-      // ESC tuşu ile kapatma
-      document.addEventListener("keydown", (e) => {
-        if (e.key === "Escape" && modal.classList.contains("show")) {
-          modal.classList.remove("show");
-        }
+      document.addEventListener("keydown", e => {
+        if (e.key === "Escape" && modal.classList.contains("show")) close();
       });
     }
 
@@ -6613,6 +6882,7 @@
       const panel = document.getElementById(`${type}-panel`);
       if (panel) {
         // Footer container'ı göster
+        this.sounds.play("tab");
         this.footerContainer.dataset.panel = type;
         this.footerContainer.style.display = "block";
         this.footerContainer.classList.remove("hidden");
@@ -6644,6 +6914,7 @@
     }
 
     closePanel() {
+      if (this.footerContainer.classList.contains("visible")) this.sounds.play("close");
       // Tüm panelleri gizle
       document.querySelectorAll(".footer-panel").forEach((panel) => {
         panel.classList.add("hidden");
@@ -6723,8 +6994,42 @@
       const infoPanel = document.getElementById("info-panel");
       infoPanel.style.display = "none";
     }
+    createItemInfoElements() {
+      const name = document.getElementById("item-info-name");
+      name.innerHTML = "<strong></strong>";
+      const cost = document.getElementById("item-info-cost");
+      cost.innerHTML = '<img src="img/donutMoney.webp" alt="donut icon" class="icon" /> <span></span>';
+      const feature = document.getElementById("item-info-feature");
+      const line = role => {
+        const node = document.createElement("div");
+        node.className = "item-info-line";
+        node.dataset.role = role;
+        feature.append(node);
+        return node;
+      };
+      const featureNodes = {
+        perUnit: line("per-unit"),
+        totalOutput: line("total-output"),
+        totalProduced: line("total-produced"),
+        contribution: line("contribution"),
+        upgrades: line("upgrades"),
+        bonus: line("bonus"),
+      };
+      featureNodes.contribution.style.color = "#FFD700";
+      return {
+        name: name.firstElementChild,
+        image: document.getElementById("item-info-image"),
+        owned: document.getElementById("item-info-owned"),
+        cost: cost.lastElementChild,
+        featureNodes,
+        featureCache: {},
+      };
+    }
+
     showItemInfo(itemKey, pinned = false) {
       if (!this.canPresent() || (!pinned && (window.innerWidth <= 768 || this.pinnedDetails))) return;
+      const storeItem = this.domCache.get(itemKey + "StoreItem");
+      const rect = pinned ? null : storeItem.getBoundingClientRect();
       this._hideItemInfo?.();
 
       const item = this.items[itemKey];
@@ -6734,58 +7039,11 @@
       close.hidden = !pinned;
       itemInfoPanel.classList.toggle("pinned", pinned);
 
-      // DOM elementlerini bir kere seç
-      const elements = {
-        name: document.getElementById("item-info-name"),
-        image: document.getElementById("item-info-image"),
-        owned: document.getElementById("item-info-owned"),
-        cost: document.getElementById("item-info-cost"),
-        feature: document.getElementById("item-info-feature"),
-      };
-
-      const imagePath = `${itemKey}.webp`;
-      if (!this.imageCache.has(imagePath)) {
-        const img = new Image();
-        img.src = `img/${imagePath}`;
-        this.imageCache.set(imagePath, img);
-      }
-
-      elements.image.src = this.imageCache.get(imagePath).src;
-      elements.name.innerHTML = `<strong>${item.name}</strong>`;
-      elements.feature.innerHTML = `
-        <div class="item-info-line" data-role="per-unit"></div>
-        <div class="item-info-line" data-role="total-output"></div>
-        <div class="item-info-line" data-role="total-produced"></div>
-        <div class="item-info-line" data-role="contribution" style="color: #FFD700;"></div>
-        <div class="item-info-line" data-role="upgrades"></div>
-        <div class="item-info-line" data-role="bonus"></div>
-      `;
-
-      const featureNodes = {
-        perUnit: elements.feature.querySelector('[data-role="per-unit"]'),
-        totalOutput: elements.feature.querySelector(
-          '[data-role="total-output"]',
-        ),
-        totalProduced: elements.feature.querySelector(
-          '[data-role="total-produced"]',
-        ),
-        contribution: elements.feature.querySelector(
-          '[data-role="contribution"]',
-        ),
-        upgrades: elements.feature.querySelector('[data-role="upgrades"]'),
-        bonus: elements.feature.querySelector('[data-role="bonus"]'),
-      };
-      const featureCache = {
-        cost: "",
-        costColor: "",
-        owned: "",
-        perUnit: "",
-        totalOutput: "",
-        totalProduced: "",
-        contribution: "",
-        upgrades: "",
-        bonus: "",
-      };
+      const elements = this.itemInfoElements ??= this.createItemInfoElements();
+      const { featureNodes, featureCache } = elements;
+      const imagePath = "img/" + itemKey + ".webp";
+      if (elements.image.getAttribute("src") !== imagePath) elements.image.src = imagePath;
+      setTextIfChanged(elements.name, item.name);
 
       const updateItemInfo = () => {
         const production = this.getProductionBreakdown();
@@ -6807,10 +7065,8 @@
           featureCache.cost !== formattedCost ||
           featureCache.costColor !== costColor
         ) {
-          elements.cost.innerHTML = `
-        <img src="img/donutMoney.webp" alt="donut icon" class="icon" />
-        <span style="color: ${costColor};">${formattedCost}</span>
-      `;
+          setTextIfChanged(elements.cost, formattedCost);
+          elements.cost.style.color = costColor;
           featureCache.cost = formattedCost;
           featureCache.costColor = costColor;
         }
@@ -6901,49 +7157,28 @@
         }
       };
 
-      let frameRequest;
-      let lastUpdate = 0;
-      const UPDATE_INTERVAL = this.isMobile ? 320 : 220;
-
-      const tick = (timestamp) => {
-        if (!this.canPresent()) {
-          hidePanel();
-          return;
-        }
-        if (timestamp - lastUpdate >= UPDATE_INTERVAL) {
-          updateItemInfo();
-          lastUpdate = timestamp;
-        }
-        frameRequest = requestAnimationFrame(tick);
-      };
-
-      // İlk güncellemeyi hemen yap
       updateItemInfo();
-      frameRequest = requestAnimationFrame(tick);
+      const timer = setInterval(() => {
+        if (this.canPresent()) updateItemInfo();
+        else hidePanel();
+      }, this.isMobile ? 320 : 220);
 
-      // Panel pozisyonunu ayarla
       itemInfoPanel.style.display = "block";
-      const storeItem = document.querySelector(
-        `.store-item[data-item="${itemKey}"]`,
-      );
-      const rect = storeItem.getBoundingClientRect();
-      const panelRect = itemInfoPanel.getBoundingClientRect();
-
-      // Ekran sınırlarına göre pozisyonla
-      let leftPosition = rect.left - panelRect.width - 10;
-      if (leftPosition < 0) leftPosition = rect.right + 10;
-
-      let topPosition = rect.top;
-      if (topPosition + panelRect.height > window.innerHeight) {
-        topPosition = window.innerHeight - panelRect.height - 10;
+      if (rect) {
+        // Only the unpinned panel has a fixed width. Let CSS resolve its
+        // variable height so switching buildings needs no second layout pass.
+        const width = elements.hoverWidth ??= itemInfoPanel.offsetWidth;
+        const left = rect.left - width - 10;
+        itemInfoPanel.style.left = (left < 0 ? rect.right + 10 : left) + "px";
+        itemInfoPanel.style.top = rect.top + "px";
+        itemInfoPanel.style.translate = `0 min(0px, calc(100vh - ${rect.top + 10}px - 100%))`;
+      } else {
+        itemInfoPanel.style.translate = "";
       }
-
-      itemInfoPanel.style.left = `${leftPosition}px`;
-      itemInfoPanel.style.top = `${topPosition}px`;
 
       // Temizleme işlemi
       const hidePanel = () => {
-        cancelAnimationFrame(frameRequest);
+        clearInterval(timer);
         this.pinnedDetails = false;
         itemInfoPanel.style.display = "none";
         storeItem.removeEventListener("mouseleave", hidePanel);
@@ -6992,9 +7227,8 @@
         ore.trend = 0;
       });
       this.orePurchaseLimit = 10;
-      const mastery = { ...this.farmState.mastery };
-      this.farmState = this.createDefaultFarmState();
-      this.farmState.mastery = mastery;
+      const { mastery, habitats, companion } = this.farmState;
+      this.farmState = { ...this.createDefaultFarmState(), mastery, habitats, companion };
       this.updateFarmCareDisplay();
       this.farmNextAnimalId = 1;
       this._breedSelection = {};
@@ -7086,6 +7320,7 @@
       this.invalidateProductionSnapshot();
       this.updateTotalPerSecond();
       this.saveGame({ silent: true });
+      this.sounds.play("prestige");
     }
     setupPrestigeModal() {
       const prestigeModal = document.getElementById("prestigeModal");
@@ -7097,6 +7332,7 @@
         if (this.canPrestige()) {
           document.getElementById("prestige-loss").textContent = this.networkUI.losses();
           prestigeModal.style.display = "block";
+          this.sounds.play("tab");
         }
       });
 
@@ -7152,15 +7388,19 @@
       return false;
     }
 
-    playRandomClickSound() {
-      const randomIndex = Math.floor(Math.random() * this.clickSounds.length);
-      this.clickSounds[randomIndex].play();
-    }
     showClickEffect(x, y, value) {
-      // Seven pairs cover 800 ms at one effect per 120 ms. Keep nodes mounted
-      // and move them with transforms so playback never reflows the page.
-      let pair = this.clickEffects.length === 7 ? this.clickEffects.shift() : null;
-      if (!pair) {
+      const bounds = this.donut.parentElement.getBoundingClientRect();
+      const size = bounds.width;
+      if (!size) return;
+      const center = bounds.left + size / 2;
+      if (x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) {
+        x = center;
+        y = bounds.top + size / 2;
+      }
+
+      // Reuse seven sets. Each flight ends before the next reuse at 840 ms.
+      let effect = this.clickEffects.length === 7 ? this.clickEffects.shift() : null;
+      if (!effect) {
         const label = document.createElement("div");
         label.className = "plus-one";
         label.setAttribute("aria-hidden", "true");
@@ -7169,24 +7409,78 @@
         donut.alt = "";
         const images = ["donutNew", "donut5", "chocoDonut"];
         donut.src = `img/${images[this.clickEffects.length % images.length]}-128.webp`;
-        document.body.append(label, donut);
-        pair = { label, donut };
+        const sugar = document.createElement("span");
+        sugar.className = "click-sugar";
+        const shadow = document.createElement("span");
+        shadow.className = "click-shadow";
+        document.body.append(shadow, sugar, donut, label);
+        effect = { label, donut, sugar, shadow };
       }
-      this.clickEffects.push(pair);
-      const { label, donut } = pair;
+      this.clickEffects.push(effect);
+      const { label, donut, sugar, shadow } = effect;
       setTextIfChanged(label, `+${this.formatNumber(value, "count")}`);
-      const origin = `translate(${x}px, ${y}px)`;
+      const origin = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+      const side = this.launchSide;
+      this.launchSide *= -1;
+      const rise = Math.min(120, size * .44);
       label.animate([
-        { transform: origin, opacity: 1 },
-        { transform: `${origin} translateY(-100px)`, opacity: 0 },
-      ], { duration: 800, easing: "ease-out" });
-      const direction = Math.floor(Math.random() * 3) - 1;
-      const dx = direction * (10 + Math.random() * 20);
-      donut.animate([
-        { transform: origin, opacity: 1 },
-        { transform: `${origin} translate(${dx}px, -18px) rotate(15deg)`, opacity: 1, offset: 0.3 },
-        { transform: `${origin} translate(${dx}px, 10px) rotate(45deg)`, opacity: 0 },
-      ], { duration: 500 + Math.random() * 300, easing: "ease-in-out" });
+        { transform: `${origin} translateY(-12px) scale(.65)`, opacity: 1 },
+        { transform: `${origin} translate(${-side * 12}px, ${-rise * .38}px) scale(1.16)`, opacity: 1, offset: .16 },
+        { transform: `${origin} translate(${-side * 23}px, ${-rise * .8}px) scale(1)`, opacity: 1, offset: .58 },
+        { transform: `${origin} translate(${-side * 28}px, ${-rise}px) scale(.9)`, opacity: 0 },
+      ], 550);
+      if (document.getElementById("fx-particles").checked) {
+        sugar.animate([
+          { transform: `${origin} rotate(0deg) scale(.25)`, opacity: 1 },
+          { transform: `${origin} rotate(${side * 24}deg) scale(1.25)`, opacity: 0 },
+        ], { duration: 300, easing: "ease-out" });
+      }
+
+      // Distances in hero diameters, time in seconds. Solve for floor contact,
+      // then retain 24% of vertical speed and reduce sideways drift on impact.
+      const gravity = 16;
+      const peak = .17 + Math.random() * .08;
+      const floor = (bounds.bottom - y) / size + .18;
+      const up = Math.sqrt(2 * gravity * peak);
+      const impact = Math.sqrt(2 * gravity * (peak + floor));
+      const hit = (up + impact) / gravity;
+      const rebound = impact * .24;
+      const end = hit + 2 * rebound / gravity;
+      const landing = center + side * size * (.49 + Math.random() * .12);
+      const speed = (landing - x) / hit;
+      const spin = side * (190 + Math.random() * 140);
+      const scale = Math.min(1.15, size / 240) * (.85 + .15 * Math.random());
+      const frames = [];
+      // Sample both parabolas once. Chrome interpolates transforms without a JS frame loop.
+      const frame = (time, height, stretch, visibility) => {
+        const travel = time <= hit ? time : hit + (time - hit) * .32;
+        const dx = speed * travel;
+        const dy = height * size;
+        const zoom = scale * visibility;
+        frames.push({
+          offset: time / end,
+          transform: `${origin} translate(${dx}px, ${dy}px) scale(${zoom / stretch}, ${zoom * stretch}) rotate(${spin * travel / hit}deg)`,
+          opacity: Math.min(1, visibility * 2),
+        });
+      };
+      for (let i = 0; i < 16; i++) {
+        const t = hit * i / 16;
+        frame(t, t * (gravity * t / 2 - up), i === 15 ? 1.12 : 1, i ? 1 : .25);
+      }
+      frame(hit, floor, .74, 1);
+      for (let i = 1; i <= 8; i++) {
+        const t = (end - hit) * i / 8;
+        frame(hit + t, floor + t * (gravity * t / 2 - rebound), i === 2 ? 1.08 : 1,
+          Math.min(1, (8 - i) / 4));
+      }
+      donut.animate(frames, end * 1000);
+      const ground = `translate(${landing}px, ${y + floor * size + 15 * scale}px) translate(-50%, -50%)`;
+      const drift = speed * (end - hit) * .32;
+      shadow.animate([
+        { transform: `${ground} translateX(${-speed * .09}px) scale(${scale * 1.4})`, opacity: 0 },
+        { transform: `${ground} translateX(0px) scale(${scale})`, opacity: .8, offset: .09 / (.09 + end - hit) },
+        { transform: `${ground} translateX(${drift}px) scale(${scale * .6})`, opacity: 0 },
+      ], { delay: (hit - .09) * 1000, duration: (.09 + end - hit) * 1000 });
     }
 
     restoreTimeState(saved) {
@@ -7522,6 +7816,7 @@
       }
 
       // Eğer aktif bildirim yoksa hemen göster, varsa kuyruğa ekle
+      if (options.questProgress) this.sounds.play("ready");
       if (
         this._notificationActive ||
         document.querySelector(".quest-notification")
@@ -7605,14 +7900,18 @@
         statsButton.addEventListener("click", () => {
           if (!statsMenu.classList.contains("hidden")) {
             statsMenu.classList.add("hidden");
+            this.sounds.play("close");
           } else {
             this.closeAllMenus("stats-menu");
             statsMenu.classList.remove("hidden");
+            statsMenu.scrollTop = 0;
+            this.sounds.play("stats");
             this.updateStatsDisplay();
           }
         });
 
         closeStatsButton.addEventListener("click", () => {
+          this.sounds.play("close");
           statsMenu.classList.add("hidden");
         });
       }
@@ -7627,13 +7926,17 @@
         infoButton.addEventListener("click", () => {
           if (!informationMenu.classList.contains("hidden")) {
             informationMenu.classList.add("hidden");
+            this.sounds.play("close");
           } else {
             this.closeAllMenus("information-menu");
             informationMenu.classList.remove("hidden");
+            informationMenu.scrollTop = 0;
+            this.sounds.play("tab");
           }
         });
 
         closeButton.addEventListener("click", () => {
+          this.sounds.play("close");
           informationMenu.classList.add("hidden");
         });
       }
@@ -7648,36 +7951,65 @@
       const saveButton = document.getElementById("save-button");
       const volumeSlider = document.getElementById("volume-slider");
 
+      const clickSound = document.getElementById("click-sound");
+      if (clickSound) {
+        const key = "donut-clicker:click-sound";
+        const saved = this.readStorage(key).value;
+        if ([...clickSound.options].some(option => option.value === saved)) {
+          clickSound.value = this.sounds.click = saved;
+        }
+        clickSound.addEventListener("change", () => {
+          this.sounds.click = clickSound.value;
+          this.writeStorage(key, clickSound.value);
+          this.sounds.play("click");
+        });
+      }
+      document.addEventListener("change", event => {
+        if (event.target.matches('#settings-menu input[type="checkbox"], #mine-protect')) {
+          this.sounds.play(event.target.checked ? "on" : "off");
+        }
+      });
+
       if (settingsButton) {
         settingsButton.addEventListener("click", () => {
           if (!settingsMenu.classList.contains("hidden")) {
             settingsMenu.classList.add("hidden");
+            this.sounds.play("close");
           } else {
             this.closeAllMenus("settings-menu");
             settingsMenu.classList.remove("hidden");
+            settingsMenu.scrollTop = 0;
+            this.sounds.play("settings");
           }
         });
 
         closeSettingsButton.addEventListener("click", () => {
+          this.sounds.play("close");
           settingsMenu.classList.add("hidden");
         });
       }
 
       // Bu event listener'lar her iki modda da çalışmalı
       if (volumeSlider) {
-        volumeSlider.value = this.clickSounds[0].volume;
-        volumeSlider.addEventListener("input", (event) => {
-          const volume = event.target.value;
-          this.clickSounds.forEach((sound) => {
-            sound.volume = volume;
-          });
+        const level = document.getElementById("volume-level");
+        const showVolume = () => {
+          const percent = Math.round(this.sounds.volume * 100) + "%";
+          if (level) level.value = percent;
+          volumeSlider.setAttribute("aria-valuetext", percent);
+        };
+        volumeSlider.value = this.sounds.volume;
+        showVolume();
+        volumeSlider.addEventListener("input", () => {
+          this.sounds.volume = volumeSlider.valueAsNumber;
+          showVolume();
           this.requestSave();
         });
+        volumeSlider.addEventListener("change", () => this.sounds.play("click"));
       }
 
       if (saveButton) {
         saveButton.addEventListener("click", () => {
-          this.saveGame();
+          if (this.saveGame()) this.sounds.play("save");
           if (!this.isMobile) {
             settingsMenu.classList.add("hidden");
           }
@@ -7694,10 +8026,18 @@
           event.stopPropagation();
           if (!guidesMenu.classList.contains("hidden")) {
             guidesMenu.classList.add("hidden");
+            this.sounds.play("close");
           } else {
             this.closeAllMenus("guides-menu");
             guidesMenu.classList.remove("hidden");
+            guidesMenu.scrollTop = 0;
+            this.sounds.play("tab");
           }
+        });
+
+        document.getElementById("close-guides-menu").addEventListener("click", () => {
+          guidesMenu.classList.add("hidden");
+          this.sounds.play("close");
         });
 
         guidesMenu.addEventListener("click", (event) => {
@@ -7711,12 +8051,14 @@
             !event.target.closest("#guides-menu")
           ) {
             guidesMenu.classList.add("hidden");
+            this.sounds.play("close");
           }
         });
 
         document.addEventListener("keydown", (event) => {
-          if (event.key === "Escape") {
+          if (event.key === "Escape" && !guidesMenu.classList.contains("hidden")) {
             guidesMenu.classList.add("hidden");
+            this.sounds.play("close");
           }
         });
       }
@@ -8143,7 +8485,7 @@
           farmState: this.farmState,
           farmNextAnimalId: this.farmNextAnimalId,
           autoBuyer: this.autoBuyer,
-          soundVolume: this.clickSounds[0].volume,
+          soundVolume: this.sounds.volume,
           lastMineProduction: this.lastMineProduction,
           lastBakerProduction: this.lastBakerProduction,
           orePurchaseLimit: this.orePurchaseLimit,
@@ -8534,10 +8876,7 @@
               };
           }
         }
-        const soundVolume = gameState.soundVolume ?? 0.1;
-        this.clickSounds.forEach((sound) => {
-          sound.volume = soundVolume;
-        });
+        this.sounds.volume = gameState.soundVolume ?? GameSounds.defaultVolume;
         this.lastUpdateTime = Date.now(); // Bu satırda kalmalı.
 
         // Farm state yükle
@@ -8995,6 +9334,17 @@
             count(v.progress)));
       const farmState = (v) =>
         fields(v, {
+          habitats: h => object(h) &&
+            Object.keys(h).every(type => Object.hasOwn(this.farmAnimalDefs, type)) &&
+            Object.keys(this.farmAnimalDefs).every(type => {
+              const entry = h[type];
+              return object(entry) && integer(entry.level) && entry.level <= 3 &&
+                boolean(entry.paused) && count(entry.produced) && entry.produced <= discoveryTarget &&
+                (entry.level >= 2 || (!entry.paused && entry.produced === 0)) &&
+                (entry.level !== 3 || entry.produced === discoveryTarget);
+            }),
+          companion: nullable(type => string(type) && Object.hasOwn(this.farmAnimalDefs, type) &&
+            v.habitats?.[type]?.level === 3),
           animals: array(animal),
           storage: record(count),
           feedPlans: record((p) =>
@@ -11152,6 +11502,7 @@
       )
         return false;
       quest.claimed = true;
+      this.sounds.play("reward");
       this.showNotification(`+${this.formatNumber(reward)} donuts earned!`);
       this.updateQuestDisplay();
       this.updateDisplay();
@@ -11176,6 +11527,7 @@
       if (!this.deliverQuestReward(quest.reward)) return false;
 
       quest.claimed = true;
+      this.sounds.play("reward");
 
       // Start cooldown
       slot.currentQuest = null;
@@ -11327,18 +11679,6 @@
       this.questsButton = document.getElementById("quests");
       this.closeQuestsButton = document.getElementById("close-quests-menu");
 
-      // While user is interacting with quest menu, avoid frequent full rerenders.
-      this.questsMenu.addEventListener("mouseenter", () => {
-        this.isHoveringQuestMenu = true;
-      });
-      this.questsMenu.addEventListener("mouseleave", () => {
-        this.isHoveringQuestMenu = false;
-        const now = this.getGameTime();
-        this._lastQuestUIRefresh = now;
-        this._lastQuestUILiveUpdate = now;
-        this.updateQuestDisplay();
-      });
-
       // Event listener'ları ekle
       this.questsButton.addEventListener("click", () => this.toggleQuestMenu());
       this.closeQuestsButton.addEventListener("click", () =>
@@ -11424,8 +11764,8 @@
         }
       }
 
-      activeCount.textContent = `${active} Active`;
-      completedCount.textContent = `${readyToClaim + milestoneReady} Ready`;
+      setTextIfChanged(activeCount, `${active} Active`);
+      setTextIfChanged(completedCount, `${readyToClaim + milestoneReady} Ready`);
     }
 
     toggleQuestMenu() {
@@ -11437,14 +11777,17 @@
     }
 
     openQuestMenu() {
+      if (this.questsMenu.classList.contains("hidden")) this.sounds.play("quests");
       this.questsMenu.classList.remove("hidden");
-      const now = this.getGameTime();
-      this._lastQuestUIRefresh = now;
-      this._lastQuestUILiveUpdate = now;
-      this.updateQuestDisplay();
+      if (this.questsMenu.querySelector(".quests-container.active:not(.hidden)")) {
+        this.updateQuestLiveElements();
+      } else {
+        this.updateQuestDisplay();
+      }
     }
 
     closeQuestMenu() {
+      this.sounds.play("close");
       if (this.isMobile) this.selectMobilePage("donut");
       else this.questsMenu.classList.add("hidden");
     }
@@ -11534,9 +11877,8 @@
       );
     }
 
-    renderActiveQuests(container) {
+    renderActiveQuests(container, entries = this.getActiveQuestEntries()) {
       container.innerHTML = "";
-      const entries = this.getActiveQuestEntries();
       const ready = (entry) => entry.quest?.completed && !entry.quest.claimed;
       const groups = [
         {
@@ -11779,12 +12121,15 @@
       const activeContainer = this.questsMenu.querySelector(
         ".quests-container.active",
       );
-      if (
-        activeContainer &&
-        !activeContainer.classList.contains("hidden") &&
-        this._questListSignature !== this.getQuestListSignature()
-      ) {
-        this.renderActiveQuests(activeContainer);
+      if (!activeContainer || activeContainer.classList.contains("hidden")) {
+        this.updateQuestKPIs();
+        return;
+      }
+      const entries = this.getActiveQuestEntries();
+      if (this._questListSignature !== this.getQuestListSignature(entries)) {
+        this.renderActiveQuests(activeContainer, entries);
+        this.updateQuestKPIs();
+        return;
       }
       for (const slotId of Object.keys(this.dynamicSlots)) {
         const slot = this.dynamicSlots[slotId];
@@ -11827,18 +12172,7 @@
           const progressText = slotElement.querySelector(".progress-text");
           if (progressBar) progressBar.style.width = `${progress}%`;
           if (progressText) {
-            progressText.textContent = `${this.formatNumber(quest.progress)}/${this.formatNumber(quest.target)}`;
-          }
-
-          const claimButton = slotElement.querySelector(".claim-reward");
-          if (claimButton) {
-            const enabled = quest.completed && !quest.claimed;
-            claimButton.disabled = !enabled;
-            claimButton.textContent = quest.claimed
-              ? "Completed"
-              : quest.completed
-                ? "Claim Reward"
-                : "In Progress";
+            setTextIfChanged(progressText, `${this.formatNumber(quest.progress)}/${this.formatNumber(quest.target)}`);
           }
 
           if (quest.type === "timedProduce" && quest.timedStartTime) {
@@ -11847,7 +12181,7 @@
               Math.ceil((quest.timedStartTime + quest.timeLimit - now) / 1000),
             );
             const timeLabel = slotElement.querySelector(".time-remaining");
-            if (timeLabel) timeLabel.textContent = `${remaining}s left`;
+            if (timeLabel) setTextIfChanged(timeLabel, `${remaining}s left`);
           }
         } else if (inCooldown) {
           const remaining = Math.ceil((slot.cooldownEnd - now) / 1000);
@@ -11855,12 +12189,12 @@
           const seconds = remaining % 60;
           const timer = slotElement.querySelector(".cooldown-timer");
           if (timer) {
-            timer.textContent = `${minutes}:${seconds.toString().padStart(2, "0")}`;
+            setTextIfChanged(timer, `${minutes}:${seconds.toString().padStart(2, "0")}`);
           }
         }
       }
 
-      for (const entry of this.getActiveQuestEntries()) {
+      for (const entry of entries) {
         if (entry.kind !== "milestone") continue;
         const element = this.questsMenu.querySelector(
           `.milestone[data-quest-id="${entry.id}"]`,
@@ -11873,16 +12207,16 @@
         if (bar)
           bar.style.width = `${this.questProgressPercent(quest.progress, quest.target)}%`;
         if (text)
-          text.textContent = `${this.formatNumber(quest.progress)}/${this.formatNumber(quest.target)}`;
+          setTextIfChanged(text, `${this.formatNumber(quest.progress)}/${this.formatNumber(quest.target)}`);
         if (reward)
-          reward.textContent = `Reward: ${quest.completed ? "" : "~"}${this.formatNumber(
+          setTextIfChanged(reward, `Reward: ${quest.completed ? "" : "~"}${this.formatNumber(
             this.calculateMilestoneRewardByType(
               entry.category,
               quest,
               entry.key,
               entry.tier,
             ),
-          )} donuts`;
+          )} donuts`);
       }
       // Readiness changes need a KPI refresh even without a slot structure change.
       this.updateQuestKPIs();
@@ -11957,6 +12291,7 @@
     }
 
     switchQuestTab(tabName) {
+      if (document.querySelector(".quest-tab.active")?.dataset.tab !== tabName) this.sounds.play("tab");
       document.querySelectorAll(".quest-tab").forEach((button) => {
         button.classList.toggle("active", button.dataset.tab === tabName);
       });
@@ -11968,7 +12303,6 @@
         );
       });
 
-      this._lastQuestUIRefresh = this.getGameTime();
       this.updateQuestDisplay();
     }
 
@@ -11988,6 +12322,7 @@
       )
         return false;
       quest.claimed = true;
+      this.sounds.play("reward");
       quest.completionTime = this.getGameTime();
       this.requestSave();
       this.updateQuestDisplay();
@@ -12034,24 +12369,10 @@
       // Check milestone progress
       this.checkMilestoneProgress();
 
-      // Quest menu UI refresh: throttled and paused while hovering to prevent flicker.
+      // The quest check already runs at most once per 250 ms. Live updates
+      // rebuild cards only when the visible quests or their readiness change.
       if (this.questsMenu && !this.questsMenu.classList.contains("hidden")) {
-        if (
-          now - (this._lastQuestUILiveUpdate || 0) >=
-          this.questUILiveUpdateInterval
-        ) {
-          this._lastQuestUILiveUpdate = now;
-          this.updateQuestLiveElements(now);
-        }
-
-        const canRefresh = !this.isHoveringQuestMenu;
-        if (
-          canRefresh &&
-          now - (this._lastQuestUIRefresh || 0) >= this.questUIRefreshInterval
-        ) {
-          this._lastQuestUIRefresh = now;
-          this.updateQuestDisplay();
-        }
+        this.updateQuestLiveElements(now);
       }
     }
 
@@ -12074,10 +12395,13 @@
       document.querySelectorAll(".mobile-menu-btn").forEach(btn => {
         btn.addEventListener("click", event => {
           event.preventDefault();
+          if (!btn.classList.contains("active") && btn.dataset.page !== "quests") {
+            this.sounds.play("tab");
+          }
           this.selectMobilePage(btn.dataset.page);
         });
       });
-      for (const id of ["close-settings-menu", "close-stats-menu", "close-menu"]) {
+      for (const id of ["close-settings-menu", "close-stats-menu", "close-menu", "close-guides-menu"]) {
         document.getElementById(id)?.addEventListener("click", () => this.closeAllMobileMenus());
       }
       // Header menü butonları için event listener'lar
@@ -12087,6 +12411,7 @@
 
           // Eğer buton zaten aktifse, menüyü kapat
           if (btn.classList.contains("active")) {
+            this.sounds.play("close");
             this.closeAllMobileMenus();
             return;
           }
@@ -12098,30 +12423,13 @@
           btn.classList.add("active");
 
           const target = btn.id;
-          const statsMenu = document.querySelector("#stats-menu");
-          const settingsMenu = document.querySelector("#settings-menu");
-          const infoMenu = document.querySelector("#information-menu");
+          this.sounds.play(target === "stats-btn" ? "stats" : target === "settings-btn" ? "settings" : "tab");
+          this.closeMobilePanels();
+          const panel = document.getElementById(btn.getAttribute("aria-controls"));
+          panel.classList.add("mobile-active");
+          panel.scrollTop = 0;
+          if (target === "stats-btn") this.updateStatsDisplay();
           const donutContainer = document.querySelector(".donut-container");
-
-          // Önce tüm menüleri kapat
-          [statsMenu, settingsMenu, infoMenu].forEach((menu) => {
-            menu.classList.remove("mobile-active");
-          });
-
-          // Seçilen menüyü aç
-          switch (target) {
-            case "stats-btn":
-              statsMenu.classList.add("mobile-active");
-              this.updateStatsDisplay();
-              break;
-            case "settings-btn":
-              settingsMenu.classList.add("mobile-active");
-              break;
-            case "info-btn":
-              infoMenu.classList.add("mobile-active");
-              break;
-          }
-
           donutContainer.style.opacity = "0.3";
         });
       });
@@ -12139,9 +12447,7 @@
           this.isMobile &&
           document.querySelector(".header-menu-btn.active") &&
           !e.target.closest(".header-menu") &&
-          !e.target.closest("#stats-menu") &&
-          !e.target.closest("#settings-menu") &&
-          !e.target.closest("#information-menu")
+          !e.target.closest(".bakery-panel")
         ) {
           this.closeAllMobileMenus();
         }
@@ -12155,13 +12461,14 @@
       });
     }
 
-    closeAllMobileMenus() {
-      // Tüm menüleri kapat
-      const menus = ["#stats-menu", "#settings-menu", "#information-menu"];
-      menus.forEach((menuId) => {
-        document.querySelector(menuId).classList.remove("mobile-active");
+    closeMobilePanels() {
+      document.querySelectorAll(".bakery-panel.mobile-active").forEach(panel => {
+        panel.classList.remove("mobile-active");
       });
+    }
 
+    closeAllMobileMenus() {
+      this.closeMobilePanels();
       // Donut container'ı normal opaklığa getir
       document.querySelector(".donut-container").style.opacity = "1";
 
@@ -12195,13 +12502,13 @@
         </div>
         <div class="auto-buyer-controls">
           <label class="switch">
-            <input type="checkbox" data-item="${key}" ${
+            <input type="checkbox" aria-label="Auto-buy ${item.name}" data-item="${key}" ${
               this.autoBuyer.settings[key].enabled ? "checked" : ""
             }>
             <span class="slider round"></span>
           </label>
           <input type="number" 
-            class="threshold-input" 
+            class="threshold-input" aria-label="${item.name} cost multiplier"
             value="${this.autoBuyer.settings[key].threshold}"
             min="1" 
             step="0.1"
@@ -12268,6 +12575,7 @@
       if (combosElement) {
         combosElement.addEventListener("click", () => {
           this.toggleComboMode();
+          this.sounds.play(this.comboActive ? "on" : "off");
         });
       }
     }
@@ -12469,6 +12777,7 @@
 
       // Görsel feedback
       this.showComboClickEffect(event.clientX, event.clientY, clickValue);
+      this.sounds.play("combo");
 
       // Combo durumunu güncelle
       this.lastClickSuccess = true;

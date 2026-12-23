@@ -1,0 +1,375 @@
+/* Bakery presentation. Simulation and persistent game state remain in script.js. */
+:root {
+  --options-width: clamp(216px, 21vw, 300px);
+  --store-width: clamp(240px, 23vw, 315px);
+  --strip: 0px;
+  --floor: var(--strip);
+  --heading: clamp(54px, 8dvh, 74px);
+  --cream: #fff0cc;
+  --gold: #ffc574;
+  --display: ui-rounded, "Arial Rounded MT Bold", "Playpen Sans", system-ui, sans-serif;
+}
+body {font-family: var(--display); background: #47251e; overflow: hidden}
+#bakery-view, .donut-container, #header-container {
+  position: absolute; left: var(--options-width); right: var(--store-width); width:auto;
+}
+#bakery-view {
+  top:0; bottom:var(--floor); overflow:hidden; pointer-events:none;
+  background:radial-gradient(ellipse at 50% 56%, #412117, #201312 55%, #160f10 96%);
+}
+#bakery-canvas {display:block; width:100%; height:100%}
+#bakery-canvas[hidden] {display:none}
+
+/* Compact navigation keeps the middle column for play. */
+#header-container {top:0; border:0; z-index:8}
+.header-content {
+  height:var(--heading); padding:0 20px; box-sizing:border-box;
+  background:#190f10a6; border-bottom:1px solid #ffc59820;
+}
+.header-content .logo-wrapper {
+  font:italic 950 clamp(19px,1.8vw,26px)/1 system-ui; letter-spacing:-.07em; color:#fff2dc;
+}
+.logo-wrapper span {color:#ffa269}
+.header-left,.header-right {position:static; flex-direction:row; gap:4px; margin:0}
+.header-content button,#guides-button {
+  background:none; display:flex; gap:7px; align-items:center; justify-content:center;
+  font:550 14px system-ui; color:#e4cec0; min-width:0; padding:10px;
+}
+.header-content button:hover {color:#fff3da; background:#ffdfb510}
+.header-content svg, .panel-heading svg {
+  width:18px; height:18px; stroke:currentColor; stroke-width:1.75; stroke-linecap:round;
+  stroke-linejoin:round; fill:none;
+}
+#donut-coin {
+  left:calc(var(--options-width) + 22px); top:calc(var(--heading) + 20px);
+  padding:3px 11px 3px 5px; background:#ffdaaa0a; border:1px solid #ffd3b124;
+}
+#donut-coin .coin-image-wrapper {width:27px; height:27px; line-height:0}
+#donut-coin .coin-image-wrapper img {position:absolute; inset:0; width:100%; height:100%}
+#donut-coin-count {font:700 14px system-ui; color:#ffcb83}
+#donut-coin .star-left,#donut-coin .star-right {display:none}
+.donut-container {
+  top:var(--heading); bottom:var(--floor); height:auto; transform:none;
+  color:#fff0df; text-align:center; pointer-events:none; font-family:system-ui;
+}
+.donut-container :is(#donut, #bakery-name, .combo-donut) {pointer-events:auto}
+.combo-donut {z-index:5; filter:drop-shadow(0 0 5px #ffe2a1)}
+#bakery-name {
+  font:600 clamp(14px,1.9dvh,18px)/1.4 system-ui; color:#d5b9ab; margin:4.7dvh auto 0;
+  width:fit-content; max-width:65%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+}
+#bakery-name:hover {color:white; text-decoration:underline}
+#donut-count.balance {
+  margin:4px 0; text-shadow:none; font-size:clamp(16px,2.4dvh,25px); font-weight:550; letter-spacing:-.02em;
+  color:#e2c6b3; white-space:nowrap;
+}
+#bakery-balance {
+  font:780 clamp(22px,min(7.4dvh,(100vw - var(--options-width) - var(--store-width)) / 9),82px)/1.15 system-ui;
+  font-variant-numeric:tabular-nums; letter-spacing:-.058em; color:#fff6e9; margin-right:3px;
+}
+#per-second {
+  display:table; position:relative; margin:5px auto; padding:0;
+  font:650 16px/1.35 system-ui; font-variant-numeric:tabular-nums; color:#ffac70;
+}
+#per-second[data-rate] {font-size:0}
+#per-second::before {content:attr(data-rate); font-size:clamp(17px,2.6dvh,26px)}
+#per-second.boosted {color:#ffe990}
+#per-second[data-rate] .per-second-text {display:none}
+.boost-container {
+  position:absolute; top:calc(100% + 3px); width:max-content; min-width:110px;
+  left:50%; transform:translateX(-50%); z-index:2;
+  background:#2b1915; border:1px solid #ffc26e50; border-radius:10px; padding:3px 9px; font:700 14px system-ui;
+}
+.boost-queued {color:white}
+.boost-multiplier,.boost-timer {color:#ffdc91}
+.boost-progress {background:#ffc27e}
+#bakery-reward {
+  position:absolute; z-index:2; left:50%; transform:translateX(-50%); top:27%;
+  width:max-content; max-width:94%; padding:6px 12px; color:#ffdcaa;
+  font:650 14px system-ui; background:#361d12ed; border:1px solid #ffbd706b; border-radius:12px;
+  pointer-events:none; box-sizing:border-box; text-align:center;
+}
+#per-second.boosted + #bakery-reward {top:32%}
+#bakery-reward:empty {display:none}
+.donut-wrapper {
+  position:absolute; left:50%; top:55%; transform:translate(-50%,-50%);
+  width:min(49%,36dvh,420px); height:auto; aspect-ratio:1;
+}
+.donut-wrapper::before {
+  content:""; position:absolute; inset:-43%; border-radius:50%; opacity:var(--heat,0);
+  background:radial-gradient(closest-side, #ffb05766 30%, #ff803948 56%, #f05c1d16 73%, transparent);
+}
+#donut {
+  display:block; width:100%; height:100%; margin:0;
+  filter:drop-shadow(0 14px 14px #120708ae);
+}
+#sound-settings #click-sound {padding-inline:4px; max-width:50%}
+#sound-settings .volume-row {display:flex; align-items:center; justify-content:space-between}
+#volume-level {font:700 15px system-ui; font-variant-numeric:tabular-nums; color:var(--gold)}
+#volume-slider {display:block; width:100%; height:38px; margin:-6px 0 2px; accent-color:#ffb258; cursor:pointer}
+#click-sound, #visual-settings select {
+  background:#ffffff0b; border:1px solid #ffd6b42e; border-radius:8px; padding:5px 9px;
+  font:600 13px system-ui; color:var(--cream); height:32px; cursor:pointer; color-scheme:dark;
+}
+.quest-notification {pointer-events:none; font-family:system-ui}
+
+#settings-menu [hidden] {display:none}
+#sound-settings label, #visual-settings label {display:flex; align-items:center; justify-content:space-between; min-height:40px; font:600 14px system-ui; cursor:pointer}
+#visual-settings input {
+  appearance:none; width:40px; height:24px; border:0; border-radius:14px; margin:0;
+  background:radial-gradient(circle at 12px center,white 7px,transparent 8px) #765449; cursor:pointer;
+}
+#visual-settings input:checked {
+  background:radial-gradient(circle at 28px center,white 7px,transparent 8px) #eb8745;
+}
+@media (forced-colors:active) {
+  #visual-settings input {appearance:auto}
+}
+#visual-settings small {display:block; color:#ebc69c; text-align:left; font:13px/1.4 system-ui; margin:6px 0}
+#visual-settings label:has(:disabled) {opacity:.55}
+/* Keep long quest lists scrollable without a compositor layer per control. */
+#quests-menu .quest-item {
+  backdrop-filter:none; perspective:none; backface-visibility:visible;
+  content-visibility:auto; contain-intrinsic-block-size:auto 160px;
+}
+#quests-menu :is(.quest-item,.claim-reward,.progress-bar) {will-change:auto}
+#quests-menu :is(.quest-item,.claim-reward,.progress-bar):not(:hover) {transform:none}
+#section-left, #section-right {
+  background:linear-gradient(100deg,#331b16,#51291d 65%,#402119);
+  border-color:#efb76a; border-width:4px; scrollbar-color:#a16540 #3b1f16;
+}
+#page-title,#store-title {
+  color:var(--cream); font:800 24px/1.45 var(--display); box-sizing:border-box;
+  background:linear-gradient(#623320,#482117); border-bottom:1px solid #b37a46; text-shadow:0 2px #30160d;
+}
+#page-title::before, #store-title::before, #page-title::after, #store-title::after {
+  content:"✦"; vertical-align:middle; font-size:13px; margin:0 14px; color:#f3bd71;
+}
+.page-item,.store-item {
+  margin:0; border:0; border-bottom:1px solid #ab7048a1;
+  background:linear-gradient(100deg,#ffffff06,#ffb57512); cursor:pointer;
+}
+.page-item:hover,.store-item:hover {background:#7a422c}
+.page-item {padding:22px 12px; align-items:start}
+.page-item p,.store-item p {margin:0; text-shadow:none; line-height:1.35; letter-spacing:0}
+.page-name,.store-item .item-name {font:750 18px/1.4 var(--display); color:#fff0cf}
+.page-item .page-description,#prestigePoints,#nextPrestigeThreshold {margin-top:5px; font:500 14px/1.45 system-ui; color:#f3d9bd}
+#nextPrestigeThreshold {font-size:12px}
+#prestigeBarContainer {margin:12px 0 6px; height:8px; background:#27130d; box-shadow:0 1px #966448}
+#upgrade-list {display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); align-content:start; max-width:none; max-height:56px; background:#321912; border:1px solid #9f6941; border-radius:10px; margin:0 9px; padding:5px; gap:5px}
+#upgrade-list:hover {max-height:300px}
+#upgrade-list:not(:has(> *))::before {grid-column:1 / -1}
+#upgrade-list .upgrade {width:100%; height:auto; aspect-ratio:1; box-sizing:border-box; margin-left:0; padding:3px}
+#upgrade-list .upgrade img {width:100%; height:100%; object-fit:contain}
+.purchase-options {display:flex; gap:6px; padding:0 9px}
+.purchase-options button {flex:1; border:1px solid #a36943; border-radius:8px; background:#572f24; color:var(--cream); font:750 14px system-ui}
+.purchase-options button.selected {background:#ffcb78; color:#3e1b10}
+.store-item {height:56px; padding:8px 10px}
+.page-img, .item-img {width:clamp(46px,4.6vw,65px); height:clamp(46px,4.6vw,65px)}
+.store-item .item-cost {display:flex; align-items:center; gap:5px; font:650 14px/1.45 system-ui}
+.store-item:not(.is-mystery) .item-cost span {color:#b4ed9e!important}
+.store-item.insufficient-funds:not(.is-mystery) .item-cost span {color:#ffb79c!important}
+.store-item.insufficient-funds {opacity:1; filter:none; background:#29151057}
+.store-item.insufficient-funds .item-img {opacity:.62}
+.item-total {opacity:1}
+.item-total .total {font:800 23px system-ui; color:#ffd293}
+
+@media (max-width:1200px) {
+  .header-content button span {display:none}
+  .header-content {padding:0 10px}
+  .header-content button,#guides-button {padding:10px 8px}
+}
+@media (max-width:1100px) {
+  .page-item {padding:16px 8px}
+  .store-item .item-name {font-size:15px}
+  .page-info,.item-info {margin-left:6px}
+  #bakery-name {max-width:55%}
+  #donut-count.balance {font-size:16px}
+  #donut-coin {left:calc(var(--options-width) + 8px); top:calc(var(--heading) + 10px)}
+}
+@media (max-width:768px) {
+  :root {--store-width:0px; --options-width:0px; --heading:58px; --floor:calc(var(--strip) + 58px + env(safe-area-inset-bottom))}
+  #bakery-name {max-width:88%; margin-top:7dvh}
+  #bakery-balance {font-size:min(10vw,6.1dvh)}
+  #donut-count.balance {font-size:min(4.5vw,19px)}
+  #donut-coin {left:auto; top:68px; right:12px}
+  .donut-wrapper {width:min(57%,30dvh); height:auto; top:56%}
+  .mobile-menu,.header-menu {
+    height:58px; box-sizing:border-box; align-items:center; padding:0; top:0;
+    width:100%; max-width:none; border-radius:0; background:#190f10; border-bottom:1px solid #ffc59820;
+  }
+  .mobile-menu {top:auto; bottom:env(safe-area-inset-bottom); border-bottom:none; border-top:1px solid #ffc59820}
+  .mobile-menu-btn,.header-menu-btn {font:550 14px system-ui; color:#e9cfbb}
+  .mobile-menu-btn.active,.header-menu-btn.active {color:var(--gold)}
+  .mobile-menu-btn.active::after,.header-menu-btn.active::after {background:var(--gold)}
+  .mobile-menu i,.header-menu i {display:none}
+  /* Opaque mobile surfaces need no backdrop pass during panel transitions. */
+  .mobile-menu, .header-menu, #section-right.mobile-active, #quests-menu,
+  #stats-menu, #settings-menu, #information-menu {backdrop-filter:none}
+  #section-right.mobile-active {background-color:#2c1810; width:100%; height:calc(100dvh - var(--floor))}
+  #upgrade-list {max-height:86px}
+  body:has(#section-right.mobile-active) :is(#donut-count.balance,#per-second) {
+    position:fixed; z-index:910; bottom:calc(58px + env(safe-area-inset-bottom));
+    height:var(--strip); display:flex; align-items:center; margin:0;
+  }
+  body:has(#section-right.mobile-active) #donut-count.balance {
+    left:12px; font-size:12px; gap:4px;
+  }
+  body:has(#section-right.mobile-active) #bakery-balance {font-size:clamp(15px,4.7vw,21px)}
+  body:has(#section-right.mobile-active) #per-second {right:12px}
+  body:has(#section-right.mobile-active) #per-second::before {font-size:14px}
+  body:has(#section-right.mobile-active) .boost-container {display:none}
+  :root:has(#section-right.mobile-active) {--strip:58px}
+  body:has(#section-right.mobile-active):has(#bakery-reward:not(:empty)) :is(#donut-count.balance,#per-second) {
+    bottom:calc(82px + env(safe-area-inset-bottom)); height:34px;
+  }
+  body:has(#section-right.mobile-active) #bakery-reward {
+    position:fixed; z-index:950; top:auto; bottom:calc(64px + env(safe-area-inset-bottom));
+    background:none; border:none; padding:0; font-size:12px;
+  }
+  body:has(.mobile-active) #bakery-view {display:none}
+  .quest-notification {bottom:calc(var(--floor) + 60px)}
+}
+@media (max-height:690px) {
+  #bakery-name {font-size:13px; margin-top:2.5dvh}
+  .donut-wrapper {width:min(49%,31dvh)}
+  .boost-container {padding:2px 6px; min-width:85px}
+  .boost-info {margin:0; font-size:11px; gap:7px}
+}
+@media (max-width:768px) and (max-height:700px) {
+  #donut-coin {top:66px; padding:0 5px}
+  #donut-coin .coin-image-wrapper {width:24px; height:24px}
+  #bakery-name {max-width:60%}
+  .donut-wrapper {width:min(48%,26dvh); top:57%}
+}
+@media (max-height:500px) {
+  :root {--heading:58px; --strip:38px}
+  #bakery-name {display:none}
+  .donut-wrapper {width:min(33%,27dvh); top:62%}
+  #bakery-balance {font-size:23px}
+  #per-second::before {font-size:14px}
+  .boost-container {left:calc(100% + 8px); top:0; transform:none}
+  .quest-notification {left:auto; right:6px; max-width:24vw; padding:6px; font-size:11px}
+}
+
+/* Header drawers share the bakery's navigation and counter palette. */
+:is(#information-menu,#stats-menu,#settings-menu,#guides-menu).bakery-panel {
+  --line:#ffc59828;
+  --peach:#ffad75;
+  position:fixed; inset:0 auto 0 0; transform:none; z-index:999;
+  width:var(--options-width); height:auto; box-sizing:border-box;
+  background:linear-gradient(115deg,#361e19,#241515 80%); color:#ebd5c7;
+  border:0; border-right:4px solid #efb76a; border-radius:0; padding:0;
+  box-shadow:none; overflow:auto; overscroll-behavior:contain;
+  scrollbar-width:thin; scrollbar-color:#925839 transparent;
+  text-align:left; font:500 14px/1.5 system-ui; overflow-wrap:anywhere;
+}
+.bakery-panel .panel-heading {
+  position:sticky; top:0; z-index:1; display:flex; align-items:center;
+  justify-content:space-between; padding:12px 16px 12px 22px;
+  background:#281615; border-bottom:1px solid var(--line);
+}
+.bakery-panel .panel-heading h2 {
+  display:flex; align-items:center; gap:10px; margin:0; padding:0;
+  font:780 22px/1.2 system-ui; letter-spacing:-.04em; color:#fff3e4;
+}
+.panel-heading svg {color:var(--peach); width:21px; height:21px}
+.bakery-panel :is(h2,h3)::after {display:none}
+.panel-heading button {
+  width:40px; height:40px; padding:0; border-radius:12px; cursor:pointer;
+  background:#fff0cc0a; color:#efd3c1; border:1px solid var(--line); font:24px system-ui;
+}
+.panel-heading button:hover {background:#fff0cc1c}
+.bakery-panel :focus-visible {outline:2px solid var(--gold); outline-offset:2px}
+.panel-body {padding:20px 22px 32px}
+.panel-body :is(h3,legend) {
+  font:750 16px/1.4 system-ui; color:var(--peach); text-align:left;
+  margin:22px 0 8px; padding:0; letter-spacing:-.02em;
+}
+.panel-body p {margin:6px 0}
+.panel-body :is(ul,ol) {padding-left:20px}
+.panel-body li + li {margin-top:7px}
+.panel-body li::marker,.panel-body a {color:var(--gold)}
+#about-section h3 {margin-top:0; font-size:20px; color:var(--cream)}
+#about-section .info-action-link,#settings-menu :is(#save-button,#coin-shop) {
+  font:650 14px/1.4 system-ui; background:#ffb378; color:#321a12; box-shadow:none;
+  padding:11px 14px; border:1px solid transparent; border-radius:10px; cursor:pointer;
+}
+#about-section .info-action-reddit,#settings-menu #coin-shop {
+  background:#ffbc8410; border-color:#ffbc8440; color:var(--cream);
+}
+#settings-menu #coin-shop {width:100%; margin-top:16px}
+#about-section .info-action-link:hover,#settings-menu :is(#save-button,#coin-shop):hover {filter:brightness(1.15)}
+#updates-section .update {
+  border:1px solid var(--line); border-radius:14px; background:#ffdfb508;
+  padding:14px; font:inherit;
+}
+#updates-section :is(h4,h5) {margin:0; color:var(--cream); font:700 15px/1.4 system-ui}
+#updates-section :is(ul,p) {font:400 14px/1.5 system-ui; margin:8px 0 0}
+.panel-body summary {color:var(--gold); cursor:pointer; padding:10px 0}
+#updates-section .update-date {color:#d4ad98; font-size:12px}
+#guides-menu .panel-body a {
+  display:flex; align-items:center; gap:14px; padding:18px 4px; background:none;
+  color:#dac0b1; border:0; border-bottom:1px solid var(--line); border-radius:0;
+  font:450 14px/1.45 system-ui;
+}
+#guides-menu a:first-child {padding-top:0}
+#guides-menu a img {width:54px; height:54px; object-fit:contain}
+#guides-menu strong {display:block; color:var(--cream); font-size:17px; margin-bottom:3px}
+#guides-menu a::after {content:"↗"; color:var(--peach); font-size:20px; margin-left:auto}
+#guides-menu a:hover strong {color:var(--peach); text-decoration:underline}
+.balance-summary {
+  display:flex; align-items:center; gap:16px; padding:16px; border-radius:16px;
+  background:linear-gradient(120deg,#a454303f,#ffbc840a); border:1px solid var(--line);
+}
+.balance-summary img {width:68px; height:68px}
+#stats-section #total-donuts {display:block; font-size:28px; letter-spacing:-.04em; color:#fff5e6}
+#stats-section p {
+  display:flex; align-items:center; justify-content:space-between; gap:14px;
+  border-bottom:1px solid var(--line); margin:0; padding:13px 0; font-weight:500; color:inherit;
+}
+#stats-section span {color:var(--cream); font:720 17px system-ui; font-variant-numeric:tabular-nums}
+#settings-menu fieldset,.panel-body .auto-buyer-section {
+  min-width:0; background:none; padding:0 0 12px; margin:0; border:none;
+  border-bottom:1px solid var(--line); border-radius:0;
+}
+#settings-menu legend {margin:0 0 6px}
+#settings-menu #visual-settings {margin-top:16px}
+#settings-menu .save-text {color:#dbbcaa}
+#settings-menu .switch {width:40px; flex:none}
+#settings-menu .slider {background:#765449}
+#settings-menu input:checked + .slider {background:#eb8745}
+#settings-menu input:focus-visible + .slider {outline:2px solid var(--gold)}
+#settings-menu .auto-buyer-toggle {margin-bottom:0}
+#settings-menu .auto-buyer-item {background:#ffdfb509; border:1px solid var(--line)}
+#settings-menu .threshold-input {padding:7px; border-color:var(--line)}
+@media (min-width:769px) {
+  .bakery-panel .panel-heading {padding:8px 10px 8px 14px}
+  .bakery-panel .panel-heading h2 {font-size:20px; gap:7px}
+  .bakery-panel .panel-body {padding:16px 12px 24px}
+  #guides-menu .panel-body a {gap:8px; padding-inline:0}
+  #guides-menu a img {width:38px; height:38px}
+  #guides-menu strong {font-size:15px}
+  .balance-summary {gap:10px; padding:10px}
+  .balance-summary img {width:44px; height:44px}
+  #stats-section #total-donuts {font-size:22px}
+  #stats-section p {gap:6px}
+  #settings-menu .game-preferences {padding:0}
+  #settings-menu .auto-buyer-items {grid-template-columns:minmax(0,1fr)}
+  #settings-menu .auto-buyer-controls {flex-wrap:wrap; gap:6px}
+  #settings-menu .threshold-input {width:50px}
+  #settings-menu :is(.settings-reset-container,.save-container) {flex-wrap:wrap}
+}
+@media (min-width:769px) and (max-width:1199px) {
+  #guides-menu a::after {display:none}
+  #guides-menu .panel-body a {align-items:flex-start}
+  #updates-section .update {padding:9px}
+}
+@media (max-width:768px) {
+  :is(#information-menu,#stats-menu,#settings-menu,#guides-menu).bakery-panel.mobile-active {
+    display:block; inset:58px 0 calc(58px + env(safe-area-inset-bottom));
+    width:100%; height:auto; animation:none; border:0; box-shadow:none;
+  }
+  .bakery-panel .panel-body {max-width:460px; margin:auto; padding-inline:18px}
+  .header-menu-btn {flex:1; padding-block:12px}
+}

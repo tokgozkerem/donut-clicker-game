@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
     <!-- Primary SEO -->
-    <title>Donut Clicker – Free Idle &amp; Incremental Browser Game</title>
+    <title>Donut Clicker – Free Idle Clicker Game for Your Browser</title>
     <meta
       name="description"
-      content="Play Donut Clicker free online. Tap to bake donuts, hire bakers and automate your factory. Your bakery keeps earning while you’re away for up to 12 hours."
+      content="Play Donut Clicker free in your browser without a download or account. Tap to bake donuts, hire bakers and earn up to 12 hours of offline production."
     />
     <link rel="canonical" href="https://donutclicker.net/" />
 
@@ -20,11 +20,11 @@
     <meta property="og:url" content="https://donutclicker.net/" />
     <meta
       property="og:title"
-      content="Donut Clicker – Free Idle &amp; Incremental Browser Game"
+      content="Donut Clicker – Free Idle Clicker Game for Your Browser"
     />
     <meta
       property="og:description"
-      content="Play Donut Clicker free online. Tap to bake donuts, hire bakers and automate your factory. Your bakery keeps earning while you’re away for up to 12 hours."
+      content="Play Donut Clicker free in your browser without a download or account. Tap to bake donuts, hire bakers and earn up to 12 hours of offline production."
     />
     <meta
       property="og:image"
@@ -37,11 +37,11 @@
     <meta name="twitter:url" content="https://donutclicker.net/" />
     <meta
       name="twitter:title"
-      content="Donut Clicker – Free Idle &amp; Incremental Browser Game"
+      content="Donut Clicker – Free Idle Clicker Game for Your Browser"
     />
     <meta
       name="twitter:description"
-      content="Play Donut Clicker free online. Tap to bake donuts, hire bakers and automate your factory. Your bakery keeps earning while you’re away for up to 12 hours."
+      content="Play Donut Clicker free in your browser without a download or account. Tap to bake donuts, hire bakers and earn up to 12 hours of offline production."
     />
     <meta
       name="twitter:image"
@@ -71,9 +71,15 @@
         "name": "Donut Clicker",
         "url": "https://donutclicker.net/",
         "image": "https://donutclicker.net/img/donutNew.webp",
-        "description": "Play Donut Clicker free online. Tap to bake donuts, hire bakers and automate your factory. Your bakery keeps earning while you’re away for up to 12 hours.",
+        "description": "Play Donut Clicker free in your browser without a download or account. Tap to bake donuts, hire bakers and earn up to 12 hours of offline production.",
         "genre": ["Idle", "Clicker", "Incremental", "Simulation"],
         "gamePlatform": "Web Browser",
+        "browserRequirements": "JavaScript enabled. Local storage is used to save progress.",
+        "playMode": "https://schema.org/SinglePlayer",
+        "potentialAction": {
+          "@type": "PlayAction",
+          "target": "https://donutclicker.net/"
+        },
         "inLanguage": "en",
         "author": [
           { "@type": "Person", "name": "ktz" },
@@ -98,13 +104,14 @@
     />
 
     <!-- CSS -->
-    <link rel="stylesheet" href="styles.css?v=1.8.4.3-farm5" />
+    <link rel="stylesheet" href="styles.css?v=20261217-bounce1" />
     <link rel="stylesheet" href="production-panel.css?v=1.8.0.2" />
     <link rel="stylesheet" href="store-visibility.css?v=1.4.4" />
 
+    <link rel="stylesheet" href="visuals/bakery.css?v=20261217-panels2" />
+
     <!-- Icons / Preload -->
     <link rel="icon" href="img/donutPixelArt.webp" type="image/webp" />
-    <link rel="preload" as="image" href="img/donutSign1.webp" type="image/webp" />
     <link rel="preload" as="image" href="img/donut5.webp" type="image/webp" />
 
     <script>
@@ -244,68 +251,96 @@
         </div>
       </div>
 
+      <div id="bakery-view" aria-hidden="true">
+        <canvas id="bakery-canvas"></canvas>
+      </div>
       <!-- Header -->
       <div id="header-container">
         <div class="header-content">
           <div class="header-left">
-            <button id="info-button">Info</button>
+            <button id="info-button" aria-label="Info" title="Info">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></svg>
+              <span>Info</span>
+            </button>
             <div class="guides-dropdown">
-              <button id="guides-button">Guides</button>
-              <nav id="guides-menu" class="hidden" aria-label="Guides menu">
-                <a
-                  href="/idle-clicker-games.html"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  >Idle Guide</a
-                >
-                <a
-                  href="/incremental-games.html"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  >Incremental Guide</a
-                >
-                <a
-                  href="/clicker-games.html"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  >Clicker Guide</a
-                >
-              </nav>
+              <button id="guides-button" aria-label="Guides" title="Guides">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>
+              <span>Guides</span>
+            </button>
             </div>
           </div>
 
-          <h1 class="logo-wrapper">
-            <img
-              src="img/donutSign1.webp"
-              alt="Donut Clicker – Free Browser Idle Game"
-              class="headerImg"
-              width="661"
-              height="377"
-              loading="eager"
-              decoding="sync"
-              fetchpriority="high"
-            />
-          </h1>
+          <h1 class="logo-wrapper">Donut<span>Clicker</span></h1>
 
           <div class="header-right">
-            <button id="stats-button">Stats</button>
-            <button id="settings-button">Settings</button>
+            <button id="stats-button" aria-label="Stats" title="Stats">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20V12M12 20V4M20 20V8" stroke-width="3"/></svg>
+              <span>Stats</span>
+            </button>
+            <button id="settings-button" aria-label="Settings" title="Settings">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m9 4 1-2h4l1 2 2 1 2-.3 2 3.5-1.4 1.8v4l1.4 1.8-2 3.5-2-.3-2 1-1 2h-4l-1-2-2-1-2 .3-2-3.5L4.4 14v-4L3 8.2l2-3.5L7 5z"/></svg>
+              <span>Settings</span>
+            </button>
           </div>
         </div>
       </div>
-      <div id="settings-menu" class="hidden">
-        <div class="menu-content">
-          <span id="close-settings-menu" class="close-btn">&times;</span>
-          <h2>Settings</h2>
+      <nav id="guides-menu" class="bakery-panel hidden" aria-label="Guides">
+        <div class="panel-heading">
+          <h2><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/></svg>Guides</h2>
+          <button type="button" id="close-guides-menu" aria-label="Close Guides">&times;</button>
+        </div>
+        <div class="panel-body">
+          <a href="/idle-clicker-games.html" target="_blank" rel="noopener noreferrer">
+            <img src="img/baker.webp" alt="">
+            <span><strong>Idle Guide</strong>Automate production and earn while away.</span>
+          </a>
+          <a href="/incremental-games.html" target="_blank" rel="noopener noreferrer">
+            <img src="img/factory.webp" alt="">
+            <span><strong>Incremental Guide</strong>Plan upgrades and learn when to prestige.</span>
+          </a>
+          <a href="/clicker-games.html" target="_blank" rel="noopener noreferrer">
+            <img src="img/cursor.webp" alt="">
+            <span><strong>Clicker Guide</strong>Get more donuts from every click.</span>
+          </a>
+        </div>
+      </nav>
+      <div id="settings-menu" class="bakery-panel hidden">
+        <div class="panel-heading">
+          <h2><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m9 4 1-2h4l1 2 2 1 2-.3 2 3.5-1.4 1.8v4l1.4 1.8-2 3.5-2-.3-2 1-1 2h-4l-1-2-2-1-2 .3-2-3.5L4.4 14v-4L3 8.2l2-3.5L7 5z"/></svg>Settings</h2>
+          <button type="button" id="close-settings-menu" aria-label="Close Settings">&times;</button>
+        </div>
+        <div class="panel-body">
+          <fieldset id="sound-settings">
+            <legend>Sound</legend>
+            <div class="volume-row">
+              <label for="volume-slider">Game volume</label>
+              <output id="volume-level" for="volume-slider">50%</output>
+            </div>
+            <input id="volume-slider" type="range" min="0" max="1" step="0.01" value="0.5">
+            <label for="click-sound">Donut sound
+              <select id="click-sound">
+                <option value="soft">Soft</option>
+                <option value="crisp">Crunchy</option>
+                <option value="wood">Wooden</option>
+              </select>
+            </label>
+          </fieldset>
+          <fieldset id="visual-settings">
+            <legend>Bakery visuals</legend>
+            <label>Visual effects <input id="fx-enabled" type="checkbox" checked></label>
+            <label>Quality
+              <select id="fx-quality">
+                <option value="auto">Auto</option>
+                <option value="low">Low</option>
+                <option value="high">High</option>
+              </select>
+            </label>
+            <label>Sugar particles <input id="fx-particles" type="checkbox" checked></label>
+            <label>Reduce motion <input id="fx-motion" type="checkbox"></label>
+            <label>Milestone sounds <input id="fx-sound" type="checkbox"></label>
+            <small id="fx-note"></small>
+          </fieldset>
 
-          <div class="save-container">
-            <button id="save-button">Save</button>
-            <span class="save-text">Save Manually</span>
-          </div>
-          <div class="settings-reset-container">
-            <button id="reset-button" type="button">Reset Game</button>
-            <span class="save-text">Hard reset progress</span>
-          </div>
           <div class="game-preferences">
             <button id="coin-shop"></button>
           </div>
@@ -316,79 +351,60 @@
                 <input type="checkbox" id="auto-buyer-toggle" />
                 <span class="slider round"></span>
               </label>
-              <span>Enable Auto-Buyer</span>
+              <label for="auto-buyer-toggle">Enable Auto-Buyer</label>
             </div>
-            <div class="auto-buyer-container">
+            <details>
+              <summary>Purchase thresholds</summary>
               <div class="auto-buyer-items"></div>
-            </div>
+            </details>
           </div>
-          <div class="volume-control">
-            <p class="volume-info">Adjust click sound volume here</p>
-            <label for="volume-slider">Volume:</label>
-            <input
-              type="range"
-              id="volume-slider"
-              min="0"
-              max="1"
-              step="0.01"
-              value="0.1"
-            />
+          <h3>Progress</h3>
+          <div class="save-container">
+            <button id="save-button">Save</button>
+            <span class="save-text">Save Manually</span>
+          </div>
+          <div class="settings-reset-container">
+            <button id="reset-button" type="button">Reset Game</button>
+            <span class="save-text">Hard reset progress</span>
           </div>
         </div>
       </div>
 
-      <div id="stats-menu" class="hidden">
-        <div class="menu-content">
-          <span id="close-stats-menu" class="close-btn">&times;</span>
-          <h2>Statistics</h2>
-
+      <div id="stats-menu" class="bakery-panel hidden">
+        <div class="panel-heading">
+          <h2><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 20V12M12 20V4M20 20V8" stroke-width="3"/></svg>Statistics</h2>
+          <button type="button" id="close-stats-menu" aria-label="Close Statistics">&times;</button>
+        </div>
+        <div class="panel-body">
           <!-- Stats Section -->
           <section id="stats-section">
-            <h3>Stats</h3>
-            <p>
-              Total Donuts:
-              <img
-                src="img/donut.webp"
-                alt="Donut"
-                style="width: 10px; height: 10px"
-              />
-              <span id="total-donuts">0</span>
-            </p>
-            <p>
-              Donuts Produced:
-              <img
-                src="img/donut.webp"
-                alt="Donut"
-                style="width: 10px; height: 10px"
-              />
-              <span id="donuts-produced">0</span>
-            </p>
-            <p>Total Items: <span id="total-items">0</span></p>
-            <p>Donuts per Second: <span id="donuts-per-second">0</span></p>
-            <p>Click Value: <span id="click-value">1</span></p>
-            <p>Total Clicks: <span id="total-clicks">0</span></p>
+            <div class="balance-summary">
+              <img src="img/donut5-128.webp" alt="">
+              <div>Donut balance<span id="total-donuts">0</span></div>
+            </div>
+            <h3>Production</h3>
+            <p>Donuts produced <span id="donuts-produced">0</span></p>
+            <p>Donuts per second <span id="donuts-per-second">0</span></p>
+            <p>Total items <span id="total-items">0</span></p>
+            <h3>Clicks</h3>
+            <p>Click value <span id="click-value">1</span></p>
+            <p>Total clicks <span id="total-clicks">0</span></p>
           </section>
         </div>
       </div>
 
       <!-- Information Panel -->
-      <div id="information-menu" class="hidden">
-        <div class="info-menu-content">
-          <span id="close-menu" class="close-btn">&times;</span>
+      <div id="information-menu" class="bakery-panel hidden">
+        <div class="panel-heading">
+          <h2><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.5"/></svg>Info</h2>
+          <button type="button" id="close-menu" aria-label="Close Info">&times;</button>
+        </div>
+        <div class="panel-body">
           <!-- About Section -->
           <section id="about-section">
-            <h3>About</h3>
-            <p class="about-text">
-              Hi there! Donut Clicker is lovingly crafted by ktz and doa.
-            </p>
-            <p class="about-text-2">
-              Here, you'll find the latest updates and news about the game.
-            </p>
-            <p class="about-text">
-              Got a question, found a bug, or just want to say hi? Feel free to
-              reach out at <b>ktz@donutclicker.net</b>. We'd love to hear from
-              you!
-            </p>
+            <h3>Donut Clicker</h3>
+            <p>Made by ktz and doa.</p>
+            <p>Questions or bugs? <a href="mailto:ktz@donutclicker.net">ktz@donutclicker.net</a></p>
             <div class="info-links">
               <a
                 href="https://www.reddit.com/r/donutClicker/"
@@ -415,6 +431,8 @@
                 <li>Choose production modes at 25, craft advanced products at 30 and upgrade six permanent machines. Automation also runs offline.</li>
               </ul>
             </div>
+            <details>
+              <summary>Earlier updates</summary>
             <div class="update big-update">
               <h4 class="big-update-title">Version 1.5.5</h4>
               <ul class="big-update-text">
@@ -663,17 +681,16 @@
               <h5 class="small-update-title">Small Update: Version 2.1.1</h4>
               <p class="small-update-text">Minor bug fixes and performance improvements.</p>
             </div> -->
+            </details>
           </section>
-          <h2>Donut Clicker: about &amp; how to play</h2>
+
 
           <section id="game-overview" aria-labelledby="game-overview-heading">
             <h3 id="game-overview-heading">What is Donut Clicker?</h3>
             <p>
-              Donut Clicker is a free online idle and incremental game about
-              building a donut empire. Start with a click or tap, then grow a
-              small bakery into an automated production line. Play directly in
-              your desktop or mobile browser; no download or installation is
-              required.
+              Donut Clicker is a free idle clicker game you can play in a desktop
+              or mobile browser without a download or account. Tap to bake donuts,
+              then hire bakers to keep production going between clicks.
             </p>
             <h3>How to play</h3>
             <ol>
@@ -891,6 +908,18 @@
               <h3 style="color: #fccb72; margin: 0 0 10px">Farm Guide</h3>
               <div class="farm-guide-sections">
                 <div class="farm-guide-section">
+                  <h4>Habitats &amp; Sanctuary</h4>
+                  <p>Buy an animal, then spend 3 of its goods for 25% more output.
+                    Spend 6 more to open a market stall. Reserved goods stay safe.
+                    Stalls sell surplus at full storage, or at 80% with QOL or
+                    60 farms and Mastery 13. Pause sales to stock up. Dispatch rules take priority.</p>
+                  <p>After opening a stall, produce 40 more goods, even while away,
+                    then choose Discover. Full storage stops progress. Each rare companion
+                    gives +2% permanent building CpS. Choose one leader for 50% more
+                    output from its species. Companions take no barn space.
+                    Habitat upgrades, discovery progress and companions survive prestige.</p>
+                </div>
+                <div class="farm-guide-section">
                   <h4>Barn</h4>
                   <p>
                     Choose feed for each animal type. Paid feed costs donuts
@@ -999,6 +1028,10 @@
           <div class="farm-content">
             <!-- Barn Tab -->
             <div class="farm-tab-content" data-tab="barn">
+              <section id="farm-sanctuary" aria-label="Rare companions">
+                <div><strong></strong><span></span></div>
+                <div class="farm-companions" role="group" aria-label="Choose a herd leader"></div>
+              </section>
               <div class="farm-barn-layout">
                 <div class="farm-animal-grid" id="farm-animal-grid"></div>
                 <div
@@ -1151,8 +1184,9 @@
       <!-- Donut Kısmı -->
       <div class="donut-container">
         <p id="bakery-name"></p>
-        <p id="donut-count">0 donuts</p>
+        <div id="donut-count" class="balance"><span id="bakery-balance">0</span> donuts</div>
         <p id="per-second">per second: 0</p>
+        <div id="bakery-reward" role="status"></div>
         <div class="donut-wrapper">
           <img
             src="img/donut5.webp"
@@ -1582,7 +1616,7 @@
         <h2>Prestige Action</h2>
         <p>
           Double production and restart this run. Buildings, upgrades, animals,
-          stock and orders reset. Recipes, mastery, equipment and badges stay.
+          stock and orders reset. Recipes, mastery, habitats, companions, equipment and badges stay.
           Dispatch pauses until you enable it again.
         </p>
         <p id="prestige-loss">
@@ -1674,15 +1708,16 @@
     </div>
 
     <div class="header-menu">
-      <a href="#" class="header-menu-btn" id="stats-btn">
+      <a href="#" class="header-menu-btn" id="stats-btn" aria-controls="stats-menu">
         <i class="fas fa-chart-bar"></i>
         <span>Stats</span>
       </a>
-      <a href="#" class="header-menu-btn" id="settings-btn">
+      <a href="#" class="header-menu-btn" id="settings-btn" aria-controls="settings-menu">
         <i class="fas fa-cog"></i>
         <span>Settings</span>
       </a>
-      <a href="#" class="header-menu-btn" id="info-btn">
+      <a href="#" class="header-menu-btn" id="guides-btn" aria-controls="guides-menu">Guides</a>
+      <a href="#" class="header-menu-btn" id="info-btn" aria-controls="information-menu">
         <i class="fas fa-info-circle"></i>
         <span>Info</span>
       </a>
@@ -1703,11 +1738,12 @@
             fetchpriority="low"
           />
           <div class="feedback-text">
-            <h4>New: Farm Panel! 🌾</h4>
+            <h4>New in Farm: Sanctuary</h4>
             <p>
-              We’ve added the Farm Panel — it’s still in development and may not
-              work properly yet. We’re releasing it in early access, so we’d
-              love your feedback and suggestions.
+              Buy a Farm, then click its picture to open the Barn.
+              Raise a chicken and spend your first 3 eggs on a habitat.
+              Open a stall to sell automatically and discover rare companions
+              that boost production across runs.
             </p>
             <a href="mailto:ktz@donutclicker.net" class="feedback-link"
               >ktz@donutclicker.net</a
@@ -1721,8 +1757,10 @@
     <script defer src="factory-rules.js?v=1.8.0"></script>
     <script defer src="production-network.js?v=1.8.1"></script>
     <script defer src="factory-panel.js?v=1.8.0.2"></script>
-    <script defer src="production-panel.js?v=1.8.0"></script>
+    <script defer src="production-panel.js?v=20261217-audio2"></script>
     <script defer src="mine-panel.js?v=1.8.4"></script>
-    <script defer src="script.js?v=1.8.4.3-farm5"></script>
+    <script defer src="script.js?v=20261217-panels1"></script>
+    <script defer src="visuals/renderer.js?v=639b265407d1"></script>
+    <script defer src="visuals/bakery.js?v=20261217-audio2"></script>
   </body>
 </html>
