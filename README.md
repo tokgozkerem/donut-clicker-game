@@ -18,6 +18,25 @@ Donut Clicker is a long-running personal game project focused on progression, au
 - Offline progression with capped background earnings
 - Local save system with validation and backup recovery
 - Responsive desktop and mobile interface
+- English, Simplified Chinese, Korean, Japanese and Spanish
+
+## Languages
+
+Choose **Language** in **Settings** to switch during play. The game uses
+the browser language on the first visit and falls back to English. It stores
+the choice under `donut-clicker:language`, separately from progress.
+Serve the repository over HTTP so the browser can load the selected JSON
+catalog from `locales/`.
+
+English display strings are catalog keys. Keep building IDs, recipe names,
+upgrade names and saved quest data in their original form. Use `GameText.text`
+for labels, `GameText.attr` for accessible names and `GameText.message` for
+sentences with numbered placeholders. `GameText.html` translates the text
+in existing game templates after parsing. Escape dynamic values before
+inserting them in HTML. Update all four catalogs together.
+
+Run `node scripts/check-languages.cjs` with Playwright and Chrome to verify
+catalog consistency, switching languages and loading saved progress.
 
 ## Engineering
 

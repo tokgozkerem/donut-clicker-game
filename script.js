@@ -19,9 +19,7 @@
     [1e6, "million"],
   ];
 
-  function setTextIfChanged(element, text) {
-    if (element.textContent !== text) element.textContent = text;
-  }
+  const setTextIfChanged = GameText.text;
 
   const donutDebug = (() => {
     // Console-only development convenience. Discoverable in source; not authentication.
@@ -1341,6 +1339,16 @@
       }, 30000);
       this.startPresentationPolling();
       this.startGameLoop();
+      document.addEventListener("game-language", () => {
+        Object.assign(this.lastUpdateValues, {
+          donutCount: -1, totalPerSecond: -1, buildingPrices: {}, buildingCounts: {},
+        });
+        this._questListSignature = null;
+        this.updateDisplay();
+        this.updateTitleWithDonuts();
+        this.updatePrestigeBar();
+        this.updateQuestDisplay();
+      });
 
       // Event listener'ları optimize et
       this.donut.addEventListener("click", (event) => this.handleDonutClick(event));
@@ -1357,7 +1365,7 @@
         const info = document.createElement("button");
         info.className = "building-details";
         info.textContent = "i";
-        info.setAttribute("aria-label", "Building details");
+        GameText.attr(info, "aria-label", "Building details");
         info.addEventListener("click", event => {
           event.stopPropagation();
           this.showItemInfo(itemKey, true);
@@ -1489,8 +1497,6 @@
     cacheElements() {
       this.domCache.set("counter", document.getElementById("donut-count"));
       this.domCache.set("balance", document.getElementById("bakery-balance"));
-      this.balanceFormat = new Intl.NumberFormat("en-US");
-      this.compactBalance = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 2 });
       this.domCache.set(
         "perSecondDisplay",
         document.getElementById("per-second"),
@@ -1636,8 +1642,8 @@
       if (this.lastUpdateValues.donutCount === count) return;
       const balance = this.domCache.get("balance");
       if (balance) {
-        const text = count >= 1e15 ? count.toExponential(2)
-          : (count < 1e10 ? this.balanceFormat : this.compactBalance).format(count);
+        const text = GameText.language !== "en" ? GameText.number(count) : count >= 1e15 ? count.toExponential(2)
+          : (count < 1e10 ? GameText.formats.balance : GameText.formats.compact).format(count);
         setTextIfChanged(balance, text);
       } else {
         setTextIfChanged(this.domCache.get("counter"), `${this.formatNumber(count, "count")} donuts`);
@@ -1741,7 +1747,7 @@
           if (!markup) {
             setTextIfChanged(perSecondDisplay, `per second: ${formattedPerSecond}`);
           } else if (this.lastUpdateValues.boostMarkup !== markup) {
-            perSecondDisplay.innerHTML = markup;
+            GameText.html(perSecondDisplay, markup);
           }
           perSecondDisplay.classList.toggle("boosted", !!markup);
           this.lastUpdateValues.boostMarkup = markup;
@@ -3603,9 +3609,7 @@
       }
       if (
         !confirm(
-          "Release " +
-            (animal.name || animal.type) +
-            " permanently? No rewards will be given.",
+          GameText.message("Release {0} permanently? No rewards will be given.", animal.name || animal.type),
         )
       )
         return false;
@@ -3687,7 +3691,10 @@
       if (!Number.isSafeInteger(amount) || amount <= 0) return;
       const total = amount * this.getSellPrice(good);
       const keep = this.network.reserved(good);
-      if (!surplusOnly && keep && !confirm(`Sell ${amount} ${good} for ${this.formatNumber(total)} donuts? This includes reserved stock (goal: ${keep}).`)) return;
+      if (!surplusOnly && keep && !confirm(GameText.message(
+        "Sell {0} {1} for {2} donuts? This includes reserved stock (goal: {3}).",
+        amount, GameText.t(good), this.formatNumber(total), keep,
+      ))) return;
       if (!this.creditDonuts(total)) return;
       fs.storage[good] -= amount;
       fs.stats.totalGoodsSold += amount;
@@ -4283,9 +4290,9 @@
         level >= 20 ? 0 : Math.floor(100 * Math.pow(level + 1, 1.8));
       const pct =
         level >= 20 ? 100 : Math.max(0, Math.min(100, (xp / nextXp) * 100));
-      badge.innerHTML = `<span title="${this.getFarmTooltip("mastery")}">Lv. ${level}</span>
+      GameText.html(badge, `<span title="${this.getFarmTooltip("mastery")}">Lv. ${level}</span>
         <div class="farm-mastery-xp-bar"><div class="farm-mastery-xp-fill" style="width:${pct}%"></div></div>
-        <span class="farm-mastery-xp-text" style="font-size:0.52rem;color:rgba(255,234,182,0.4);">${level >= 20 ? "MAX" : this.formatNumber(xp) + "/" + this.formatNumber(nextXp)}</span>`;
+        <span class="farm-mastery-xp-text" style="font-size:0.52rem;color:rgba(255,234,182,0.4);">${level >= 20 ? "MAX" : this.formatNumber(xp) + "/" + this.formatNumber(nextXp)}</span>`);
     }
 
     // --- Crate System ---
@@ -4533,7 +4540,7 @@
           button.onclick = () => this.habitatAction(type, "lead");
           const icon = document.createElement("img");
           icon.src = "img/farm" + type[0].toUpperCase() + type.slice(1) + ".webp";
-          icon.alt = def.name;
+          GameText.attr(icon, "alt", def.name);
           button.append(icon);
           portraits.append(button);
         }
@@ -4545,9 +4552,9 @@
         const active = type === fs.companion;
         const title = !unlocked ? def.name + " · undiscovered" : def.companion +
           (active ? " · leading" : " · lead for ×1.5 " + def.good);
-        if (button.title !== title) {
-          button.title = title;
-          button.setAttribute("aria-label", title);
+        if (button.title !== GameText.t(title)) {
+          GameText.attr(button, "title", title);
+          GameText.attr(button, "aria-label", title);
           button.disabled = !unlocked;
           button.setAttribute("aria-pressed", String(active));
         }
@@ -4602,7 +4609,7 @@
         }
         setTextIfChanged(label, title);
         setTextIfChanged(detail, hint);
-        meter.setAttribute("aria-label", def.name + " " + title);
+        GameText.attr(meter, "aria-label", def.name + " " + title);
         setTextIfChanged(button, text);
         button.disabled = !ready;
       }
@@ -4632,7 +4639,7 @@
         );
         const barnTab = document.querySelector('.farm-tab[data-tab="barn"]');
         if (barnTab.classList.toggle("discovery-ready", ready)) {
-          barnTab.setAttribute("aria-label", "Barn · discovery ready");
+          GameText.attr(barnTab, "aria-label", "Barn · discovery ready");
         } else barnTab.removeAttribute("aria-label");
         // Only update the active tab for performance
         if (this.farmActiveTab === "barn") this.updateFarmBarnTab();
@@ -4767,7 +4774,7 @@
           </div>
         `;
       }
-      grid.innerHTML = animalHtml;
+      GameText.html(grid, animalHtml);
       this._renderStorageBars(storageSection);
     }
 
@@ -4790,10 +4797,9 @@
         // Update count & prod/min
         const countEl = grid.querySelector(`[data-count="${type}"]`);
         if (countEl)
-          countEl.innerHTML =
-            owned.length > 0
+          GameText.html(countEl, owned.length > 0
               ? `<strong>${owned.length}</strong>/20 | ${prodPerMin} ${def.good}/min`
-              : "Owned: 0";
+              : "Owned: 0");
 
         // Update buy button cost & affordability
         const buyBtn = grid.querySelector(`[data-buy="${type}"]`);
@@ -4808,7 +4814,7 @@
 
         for (const price of grid.querySelectorAll(`[data-animal="${type}"] [data-feed-cost]`)) {
           const label = this.feedPriceLabel(type, price.dataset.feedCost);
-          if (price.textContent !== label) price.textContent = label;
+          GameText.text(price, label);
         }
 
         // Update cooldown tags in roster (lightweight, no re-render)
@@ -4854,7 +4860,7 @@
           </div>
         `;
       }
-      storageSection.innerHTML = storageHtml;
+      GameText.html(storageSection, storageHtml);
     }
 
     _forceBarnFullRender() {
@@ -4983,8 +4989,7 @@
           0,
           600000 - (this.getGameTime() - fs.contracts.lastRefresh),
         );
-        refreshTimer.textContent =
-          this.getFarmCount() < 5 ? "" : "Refresh: " + (this.formatDuration(Math.ceil(remaining / 1000)) || "0s");
+        GameText.text(refreshTimer, this.getFarmCount() < 5 ? "" : "Refresh: " + (this.formatDuration(Math.ceil(remaining / 1000)) || "0s"));
       }
 
       // Keep button focus and hover stable while timers and inventory change.
@@ -5011,7 +5016,7 @@
             ? " · storage too small" : rate ? " · ~" + this.formatDuration(Math.ceil((need - stock) / rate))
             : " · get " + this.farmAnimalDefs[type].name;
           const label = `${good}: ${have}/${need}${hint}`;
-          if (item.textContent !== label) item.textContent = label;
+          GameText.text(item, label);
           item.classList.toggle("missing", have < need);
           if (have < need) enough = false;
         }
@@ -5026,10 +5031,10 @@
         const accept = card.querySelector(".farm-btn-buy");
         accept.disabled = full || !enough;
         const action = full ? "Slots full" : enough ? "Accept" : "Need goods";
-        if (accept.textContent !== action) accept.textContent = action;
+        GameText.text(accept, action);
         const pin = card.querySelector(".contract-pin");
         const label = this.network.state.pin === contract.id ? "Unpin" : "Pin stock";
-        if (pin.textContent !== label) pin.textContent = label;
+        GameText.text(pin, label);
       }
 
       const active = fs.contracts.active;
@@ -5049,7 +5054,7 @@
           }
           const timer = card.querySelector(".contract-time");
           const label = remaining > 0 ? this.formatDuration(remaining) : "READY!";
-          if (timer.textContent !== label) timer.textContent = label;
+          GameText.text(timer, label);
           card.querySelector(".farm-progress-bar").style.width =
             Math.min(100, contract.elapsed / contract.duration * 100) + "%";
         });
@@ -5103,9 +5108,8 @@
           </div>
         `;
       }
-      board.innerHTML =
-        boardHtml ||
-        `<div style="color:#ffeab6;font-size:0.72rem;text-align:center;padding:20px;">${this.getFarmCount() < 5 ? "Contracts unlock at 5 farms" : "No offers left. Wait for refresh or reroll."}</div>`;
+      GameText.html(board, boardHtml ||
+        `<div style="color:#ffeab6;font-size:0.72rem;text-align:center;padding:20px;">${this.getFarmCount() < 5 ? "Contracts unlock at 5 farms" : "No offers left. Wait for refresh or reroll."}</div>`);
     }
 
     renderActiveContracts(activeList, active) {
@@ -5135,9 +5139,8 @@
           </div>
         `;
       }
-      activeList.innerHTML =
-        activeHtml ||
-        '<div style="color:rgba(255,234,182,0.3);font-size:0.68rem;text-align:center;">No active contracts</div>';
+      GameText.html(activeList, activeHtml ||
+        '<div style="color:rgba(255,234,182,0.3);font-size:0.68rem;text-align:center;">No active contracts</div>');
     }
 
     getTraitDescription(tdef) {
@@ -5196,7 +5199,7 @@
           const remaining = Math.ceil(
             Math.max(0, slot.duration - slot.progress),
           );
-          statusEl.textContent = remaining ? this.formatDuration(remaining) + " remaining" : "Free a barn space to deliver";
+          GameText.text(statusEl, remaining ? this.formatDuration(remaining) + " remaining" : "Free a barn space to deliver");
         }
         if (barEl)
           barEl.style.width =
@@ -5377,7 +5380,7 @@
               <div class="breed-parent-x">×</div>
               <button type="button" id="breed-parent-${i}-b" ${sel.b ? "" : "disabled"} class="breed-parent-slot ${sel.b ? "filled" : "empty"}" onclick="${sel.b ? `window._game.selectBreedParent(${i},'${sel.b}')` : ""}">
                 <div class="breed-parent-label">Parent B</div>
-                ${parentB ? this._renderParentCard(parentB) : '<div class="breed-parent-placeholder">${!sel.a ? "Select A first" : "Click same type"}</div>'}
+                ${parentB ? this._renderParentCard(parentB) : `<div class="breed-parent-placeholder">${!sel.a ? "Select A first" : "Click same type"}</div>`}
               </button>
             </div>
 
@@ -5425,7 +5428,7 @@
       }
 
       const focusId = container.contains(document.activeElement) && document.activeElement.id;
-      container.innerHTML = html;
+      GameText.html(container, html);
       container.dataset.rendered = "1";
       container.dataset.signature = this.getBreedingRenderSignature();
       if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
@@ -5499,11 +5502,11 @@
           const card = document.createElement("div");
           card.className = "farm-sell-card";
           card.dataset.good = good;
-          card.innerHTML = `<div class="farm-sell-info">
+          GameText.html(card, `<div class="farm-sell-info">
             <span class="farm-sell-name">${good}</span>
             <span class="farm-sell-count"></span><span class="farm-sell-price"></span>
           </div><button class="farm-btn farm-btn-sell">Sell All</button>
-          <button class="farm-btn farm-btn-surplus">Sell surplus</button>`;
+          <button class="farm-btn farm-btn-surplus">Sell surplus</button>`);
           card.querySelector(".farm-btn-sell").onclick = () => this.sellGoods(good);
           card.querySelector(".farm-btn-surplus").onclick = () => this.sellGoods(good, true);
           sellGrid.append(card);
@@ -5541,7 +5544,7 @@
             buffHtml += `<div class="farm-buff-slot" title="${this.getFarmTooltip("buff_" + cat)}">${cat}: --</div>`;
           }
         }
-        buffSlots.innerHTML = buffHtml;
+        GameText.html(buffSlots, buffHtml);
       }
 
       if (crateList) {
@@ -5549,11 +5552,11 @@
         if (crateList.dataset.signature === signature) return;
         crateList.dataset.signature = signature;
         crateList.replaceChildren();
-        if (!fs.crates.length) crateList.textContent = "No crates";
+        if (!fs.crates.length) GameText.text(crateList, "No crates");
         for (const crate of fs.crates) {
           const button = document.createElement("button");
           button.className = "farm-crate-item " + crate.tier;
-          button.textContent = crate.tier;
+          GameText.text(button, crate.tier);
           button.onclick = () => this.openFarmCrate(crate.id);
           crateList.append(button);
         }
@@ -5585,24 +5588,22 @@
       if (careEl) {
         const fc = this.getFarmCount();
         if (fc < 10) {
-          careEl.textContent = "Care: " + (10 - fc) + " farms needed";
-          careEl.title =
-            "Care Windows unlock when you have 10 farms. You have " + fc + ".";
+          GameText.text(careEl, "Care: " + (10 - fc) + " farms needed");
+          GameText.attr(careEl, "title", "Care Windows unlock when you have 10 farms. You have " + fc + ".");
         } else if (!types.length) {
-          careEl.textContent = "Care: buy an animal";
-          careEl.title = "Buy an animal in Barn to start caring for it.";
+          GameText.text(careEl, "Care: buy an animal");
+          GameText.attr(careEl, "title", "Buy an animal in Barn to start caring for it.");
         } else if (fs.careWindow.active) {
           const remaining = Math.max(
             0,
             Math.ceil((fs.careWindow.expiresAt - this.getGameTime()) / 1000),
           );
-          careEl.textContent = "Care: " + remaining + "s ✦";
-          careEl.title =
-            "Care window ACTIVE! Click to open farm panel and use it.";
+          GameText.text(careEl, "Care: " + remaining + "s ✦");
+          GameText.attr(careEl, "title", "Care window ACTIVE! Click to open farm panel and use it.");
         } else {
           if (fs.careWindow.lateUntil > this.getGameTime()) {
-            careEl.textContent = "Late care";
-            careEl.title = "Reduced bonus for one cycle";
+            GameText.text(careEl, "Late care");
+            GameText.attr(careEl, "title", "Reduced bonus for one cycle");
             return;
           }
           const next = Math.max(
@@ -5611,8 +5612,8 @@
           );
           const mins = Math.floor(next / 60);
           const secs = next % 60;
-          careEl.textContent = "Care: " + mins + "m " + secs + "s";
-          careEl.title = this.getFarmTooltip("care");
+          GameText.text(careEl, "Care: " + mins + "m " + secs + "s");
+          GameText.attr(careEl, "title", this.getFarmTooltip("care"));
         }
       }
     }
@@ -5636,7 +5637,7 @@
       if (existing) existing.remove();
       const notif = document.createElement("div");
       notif.className = "farm-notification";
-      notif.innerHTML = `<span class="farm-notif-text">${text}</span>`;
+      GameText.html(notif, `<span class="farm-notif-text">${text}</span>`);
       document.getElementById("game-container").appendChild(notif);
       setTimeout(() => notif.remove(), 3000);
     }
@@ -5803,7 +5804,7 @@
             this.hideInfoPanel();
           });
 
-          upgradeDiv.innerHTML = `<img src="img/${upgrade.img}" alt="${upgrade.name}" />`;
+          GameText.html(upgradeDiv, `<img src="img/${upgrade.img}" alt="${upgrade.name}" />`);
         }
         existingUpgrades.delete(`${key}:${index}`);
         upgradeDiv.classList.toggle("insufficient-funds", this.donutCount < upgrade.cost);
@@ -5870,13 +5871,13 @@
       const img = this.domCache.get(key + "Image");
       const owned = this.items[key].count > 0;
       img.classList.toggle("active-panel-image", owned);
-      img.title = owned ? panelHints[key] : "";
+      GameText.attr(img, "title", owned ? panelHints[key] : "");
       if (!owned) this.clearPanelHint(key);
       if (!firstPurchase || img.classList.contains("new-feature")) return;
       img.classList.add("pulse-effect", "new-feature");
       const label = document.createElement("div");
       label.className = "new-feature-label";
-      label.textContent = "Click!";
+      GameText.text(label, "Click!");
       img.parentElement.append(label);
     }
 
@@ -6084,14 +6085,14 @@
         if (!card) {
           const recipeItem = document.createElement("div");
           recipeItem.className = "recipe-item";
-          recipeItem.innerHTML = `
+          GameText.html(recipeItem, `
           <div class="recipe-header">
             <img src="img/${recipe.image}" alt="${recipeName}" />
             <span class="recipe-name">${recipeName}</span>
           </div>
           <div class="recipe-ingredients"></div>
           <button class="make-btn" data-recipe="${recipeName}">Make!</button>
-        `;
+        `);
 
           recipesList.appendChild(recipeItem);
 
@@ -6112,7 +6113,7 @@
           this._recipeCards.set(recipeName, card);
         }
         const requirements = this.getRecipeRequirements(recipeName);
-        card.ingredients.innerHTML = Object.keys(recipe.ingredients)
+        GameText.html(card.ingredients, Object.keys(recipe.ingredients)
           .map((ingredient) => {
             const amount = requirements?.[ingredient];
             const enough =
@@ -6120,14 +6121,14 @@
               this.hasEnoughIngredients(ingredient, amount);
             return `<span class="ingredient ${enough ? "available" : "unavailable"}"><img src="img/${ingredient.toLowerCase()}.webp" alt="${ingredient}" />${amount === undefined ? "Unavailable" : `${amount}x`}</span>`;
           })
-          .join("");
+          .join(""));
         card.button.disabled = !this.canMakeRecipe(recipeName);
-        card.button.title = !card.button.disabled
+        GameText.attr(card.button, "title", !card.button.disabled
           ? "Make!"
           : this.getRecipeLockReason(recipeName) ||
             (requirements
               ? "Not enough ingredients"
-              : "Recipe cost cannot be represented safely");
+              : "Recipe cost cannot be represented safely"));
       });
       if (this._detailRecipeName) this.showRecipeDetail(this._detailRecipeName);
     }
@@ -6160,7 +6161,7 @@
         ? (recipe.craftCount || 0) * bonusPercent
         : 0;
 
-      panel.innerHTML = `
+      GameText.html(panel, `
       <div class="recipe-detail">
         <div class="recipe-detail-header">
           <img src="img/${recipe.image}" alt="${recipeName}" />
@@ -6186,7 +6187,7 @@
           </div>
         </div>
       </div>
-    `;
+    `);
     }
 
     selectRecipe(recipeName) {
@@ -6196,7 +6197,7 @@
         "selected-recipe-name",
       );
       if (selectedRecipeElem) {
-        selectedRecipeElem.textContent = recipeName;
+        GameText.text(selectedRecipeElem, recipeName);
         this.updateCraftButton();
       }
     }
@@ -6216,12 +6217,12 @@
         : false;
 
       craftBtn.disabled = !canCraft;
-      craftBtn.title = canCraft
+      GameText.attr(craftBtn, "title", canCraft
         ? "Craft Donut"
         : this.selectedRecipeName
           ? this.getRecipeLockReason(this.selectedRecipeName) ||
             "Not enough ingredients"
-          : "Not enough ingredients";
+          : "Not enough ingredients");
     }
 
     getRecipeScale(recipe, count = recipe?.craftCount ?? 0) {
@@ -6427,9 +6428,9 @@
         const listItem = document.createElement("li");
 
         listItem.style.opacity = ingredientData.count > 0 ? "1" : "0.5";
-        listItem.innerHTML = `<img src="img/${ingredient.type.toLowerCase()}.webp" alt="${
+        GameText.html(listItem, `<img src="img/${ingredient.type.toLowerCase()}.webp" alt="${
           ingredient.type
-        }"> x${ingredientData.count}`;
+        }"> x${ingredientData.count}`);
 
         ingredientList.appendChild(listItem);
       });
@@ -6756,7 +6757,7 @@
     showTransactionError(message) {
       const errorNotification = document.createElement("div");
       errorNotification.className = "transaction-error";
-      errorNotification.textContent = message;
+      GameText.text(errorNotification, message);
 
       // Mevcut hata bildirimini kaldır
       const existingError = document.querySelector(".transaction-error");
@@ -6970,7 +6971,7 @@
         efficiencyText = `<strong>${formattedItemName}</strong> production ${multiplierText}!`;
       }
 
-      infoPanel.innerHTML = `
+      GameText.html(infoPanel, `
       <div class="header">
         <img src="img/${upgrade.img}" alt="${upgrade.name}">
         <h4>${upgrade.name}</h4>
@@ -6981,7 +6982,7 @@
       </div>
       <p class='efficiency-text'>${efficiencyText}</p>
       <p class="description">"${upgrade.description}"</p>
-    `;
+    `);
 
       infoPanel.style.display = "block";
 
@@ -6996,9 +6997,9 @@
     }
     createItemInfoElements() {
       const name = document.getElementById("item-info-name");
-      name.innerHTML = "<strong></strong>";
+      GameText.html(name, "<strong></strong>");
       const cost = document.getElementById("item-info-cost");
-      cost.innerHTML = '<img src="img/donutMoney.webp" alt="donut icon" class="icon" /> <span></span>';
+      GameText.html(cost, '<img src="img/donutMoney.webp" alt="donut icon" class="icon" /> <span></span>');
       const feature = document.getElementById("item-info-feature");
       const line = role => {
         const node = document.createElement("div");
@@ -7051,7 +7052,7 @@
 
         const ownedText = `Owned: ${item.count}`;
         if (featureCache.owned !== ownedText) {
-          elements.owned.textContent = ownedText;
+          GameText.text(elements.owned, ownedText);
           featureCache.owned = ownedText;
         }
 
@@ -7132,27 +7133,27 @@
         if (linked.special) bonusMarkup += `<br>Special +${Math.round(linked.special * 100)}%`;
         if (linked.energy) bonusMarkup += "<br>Power Plant +8%";
         if (featureCache.perUnit !== perUnitText) {
-          featureNodes.perUnit.innerHTML = perUnitText;
+          GameText.html(featureNodes.perUnit, perUnitText);
           featureCache.perUnit = perUnitText;
         }
         if (featureCache.totalOutput !== totalOutputText) {
-          featureNodes.totalOutput.innerHTML = totalOutputText;
+          GameText.html(featureNodes.totalOutput, totalOutputText);
           featureCache.totalOutput = totalOutputText;
         }
         if (featureCache.totalProduced !== totalProducedText) {
-          featureNodes.totalProduced.textContent = totalProducedText;
+          GameText.text(featureNodes.totalProduced, totalProducedText);
           featureCache.totalProduced = totalProducedText;
         }
         if (featureCache.contribution !== contributionText) {
-          featureNodes.contribution.textContent = contributionText;
+          GameText.text(featureNodes.contribution, contributionText);
           featureCache.contribution = contributionText;
         }
         if (featureCache.upgrades !== upgradesMarkup) {
-          featureNodes.upgrades.innerHTML = upgradesMarkup;
+          GameText.html(featureNodes.upgrades, upgradesMarkup);
           featureCache.upgrades = upgradesMarkup;
         }
         if (featureCache.bonus !== bonusMarkup) {
-          featureNodes.bonus.innerHTML = bonusMarkup;
+          GameText.html(featureNodes.bonus, bonusMarkup);
           featureCache.bonus = bonusMarkup;
         }
       };
@@ -7330,7 +7331,7 @@
 
       document.getElementById("prestige").addEventListener("click", () => {
         if (this.canPrestige()) {
-          document.getElementById("prestige-loss").textContent = this.networkUI.losses();
+          GameText.text(document.getElementById("prestige-loss"), this.networkUI.losses());
           prestigeModal.style.display = "block";
           this.sounds.play("tab");
         }
@@ -7562,10 +7563,10 @@
       if (minutes > 0) timeString += `${minutes}m `;
       if (seconds > 0 || timeString === "") timeString += `${seconds}s`;
 
-      timeText.textContent = `You were away for ${timeString.trim()}` +
-        (offlineTime > this.MAX_OFFLINE_TIME ? " · 12h production cap" : "");
-      earningsText.textContent = `+${this.formatNumber(earnings)} donuts`;
-      document.getElementById("network-return").textContent = this.network.summary.splice(0).join("\n");
+      GameText.text(timeText, `You were away for ${timeString.trim()}` +
+        (offlineTime > this.MAX_OFFLINE_TIME ? " · 12h production cap" : ""));
+      GameText.text(earningsText, `+${this.formatNumber(earnings)} donuts`);
+      GameText.text(document.getElementById("network-return"), this.network.summary.splice(0).join("\n"));
 
       modal.style.display = "flex";
 
@@ -7588,6 +7589,11 @@
     }
 
     formatNumber(number, type = "count") {
+      return GameText.language === "en" ? this.englishNumber(number, type) : GameText.number(number, type);
+    }
+
+    // Quest titles and descriptions are stored with the save.
+    englishNumber(number, type = "count") {
       // Cache sistemini sınıf seviyesinde tanımla
       if (!this._numberCache) {
         this._numberCache = new Map();
@@ -7660,7 +7666,7 @@
     updateTitleWithDonuts() {
       if (!this.canPresent()) return;
       if (!this.hasDonutClicked) return;
-      const title = `${this.formatNumber(this.donutCount)} donuts - Donut Clicker`;
+      const title = `${this.formatNumber(this.donutCount)} ${GameText.t("donuts")} - Donut Clicker`;
       if (document.title !== title) document.title = title;
     }
 
@@ -7748,11 +7754,11 @@
       const showNotification = () => {
         const notification = document.createElement("div");
         notification.className = "quest-notification";
-        notification.innerHTML = `
+        GameText.html(notification, `
       <div class="notification-content">
         <span>${escapeHTML(message)}</span>
       </div>
-    `;
+    `);
 
         this._notificationActive = true;
 
@@ -7840,9 +7846,9 @@
       if (!this.canPresent()) return;
       const display = document.getElementById("active-multiplier-display");
       if (display) {
-        display.textContent = `Active Multiplier: ${this.getProductionModifiers().temporaryMultiplier.toFixed(
+        GameText.text(display, `Active Multiplier: ${this.getProductionModifiers().temporaryMultiplier.toFixed(
           2,
-        )}x`;
+        )}x`);
       }
     }
 
@@ -7871,7 +7877,7 @@
           this.writeStorage("bakeryName", savedName);
         }
         this.currentBakeryName = savedName;
-        bakeryNameElement.textContent = this.currentBakeryName;
+        GameText.text(bakeryNameElement, this.currentBakeryName);
       }
     }
     closeAllMenus(except = null) {
@@ -8126,7 +8132,7 @@
         this.currentBakeryName = `${finalBaseName}'s Bakery`;
         const bakeryNameElement = document.getElementById("bakery-name");
         if (bakeryNameElement) {
-          bakeryNameElement.textContent = this.currentBakeryName;
+          GameText.text(bakeryNameElement, this.currentBakeryName);
         }
 
         // Kullanıcı isim değiştirdiğinde yeni ismi kaydet
@@ -8138,7 +8144,7 @@
     warnAboutStorage(key, message) {
       if (key === "protected" || key === "storage") {
         const warning = document.getElementById("save-warning");
-        warning.textContent = message;
+        GameText.text(warning, message);
         warning.hidden = false;
       }
       if (this._storageWarnings.has(key)) return;
@@ -8972,8 +8978,7 @@
         this.restoreTimeState(gameState);
 
         // UI ve Display güncellemeleri
-        document.getElementById("bakery-name").textContent =
-          this.currentBakeryName;
+        GameText.text(document.getElementById("bakery-name"), this.currentBakeryName);
         this.updateOreList();
         this.updateIngredientList();
         this.updateQuestDisplay();
@@ -9783,7 +9788,7 @@
       if (!modal || !confirmBtn || !cancelBtn || !closeBtn) {
         return Promise.resolve(
           confirm(
-            "Are you sure you want to reset the game? All your progress will be deleted.",
+            GameText.t("Are you sure you want to reset the game? All your progress will be deleted."),
           ),
         );
       }
@@ -10837,8 +10842,8 @@
       switch (type) {
         case "click":
           quest.target = this.getQuestClickTarget(policy, context.stage);
-          quest.title = `Click ${this.formatNumber(quest.target)} times`;
-          quest.description = `Click the donut ${this.formatNumber(quest.target)} times`;
+          quest.title = `Click ${this.englishNumber(quest.target)} times`;
+          quest.description = `Click the donut ${this.englishNumber(quest.target)} times`;
           quest.reward = {
             type: "donuts",
             amount: this.calculateDynamicReward(slot, "click", {
@@ -10850,8 +10855,8 @@
 
         case "produce":
           quest.target = Math.ceil(context.rate * policy.seconds);
-          quest.title = `Produce ${this.formatNumber(quest.target)} donuts`;
-          quest.description = `Produce ${this.formatNumber(quest.target)} donuts`;
+          quest.title = `Produce ${this.englishNumber(quest.target)} donuts`;
+          quest.description = `Produce ${this.englishNumber(quest.target)} donuts`;
           quest.reward = {
             type: "donuts",
             amount: this.calculateDynamicReward(slot, "produce", {
@@ -10907,7 +10912,7 @@
           quest.target = Math.ceil(context.rate * 45);
           quest.timeLimit = 60000; // 60 seconds
           quest.title = `Quick Production`;
-          quest.description = `Produce ${this.formatNumber(quest.target)} donuts in 60 seconds`;
+          quest.description = `Produce ${this.englishNumber(quest.target)} donuts in 60 seconds`;
           quest.reward = {
             type: "donuts",
             amount: this.calculateDynamicReward(slot, "timedProduce", {
@@ -10933,7 +10938,7 @@
           };
           quest.target = Math.ceil(context.rate * policy.seconds);
           quest.title = `Multiplier Challenge`;
-          quest.description = `Produce ${this.formatNumber(quest.target)} donuts for ${multiplierAmounts[difficulty]}x boost`;
+          quest.description = `Produce ${this.englishNumber(quest.target)} donuts for ${multiplierAmounts[difficulty]}x boost`;
           quest.reward = {
             type: "multiplier",
             amount: multiplierAmounts[difficulty],
@@ -10945,7 +10950,7 @@
         case "efficiency":
           quest.target = this.getQuestEfficiencyTarget(context, policy);
           quest.title = `Efficiency Challenge`;
-          quest.description = `Reach ${this.formatNumber(quest.target)} donuts/sec`;
+          quest.description = `Reach ${this.englishNumber(quest.target)} donuts/sec`;
           quest.reward = {
             type: "donuts",
             amount: this.calculateDynamicReward(slot, "efficiency", {
@@ -10962,7 +10967,7 @@
           quest.produceTarget = Math.ceil(context.rate * policy.seconds);
           quest.target = 100; // Percentage
           quest.title = `Combo Challenge`;
-          quest.description = `Click ${this.formatNumber(quest.clickTarget)}x AND produce ${this.formatNumber(quest.produceTarget)} donuts`;
+          quest.description = `Click ${this.englishNumber(quest.clickTarget)}x AND produce ${this.englishNumber(quest.produceTarget)} donuts`;
           quest.reward = {
             type: "donuts",
             amount: this.calculateDynamicReward(slot, "combo", {
@@ -10983,7 +10988,7 @@
             ),
           );
           quest.title = `Spending Spree`;
-          quest.description = `Spend ${this.formatNumber(quest.target)} donuts on buildings`;
+          quest.description = `Spend ${this.englishNumber(quest.target)} donuts on buildings`;
           quest.reward = {
             type: "donuts",
             amount: this.calculateDynamicReward(slot, "spending", {
@@ -11096,8 +11101,8 @@
           quest.target > policy.maxClicks
         ) {
           quest.target = policy.maxClicks;
-          quest.title = `Click ${this.formatNumber(quest.target)} times`;
-          quest.description = `Click the donut ${this.formatNumber(quest.target)} times`;
+          quest.title = `Click ${this.englishNumber(quest.target)} times`;
+          quest.description = `Click the donut ${this.englishNumber(quest.target)} times`;
         }
         if (
           !quest.completed &&
@@ -11105,7 +11110,7 @@
           quest.clickTarget > policy.maxClicks * 0.5
         ) {
           quest.clickTarget = Math.ceil(policy.maxClicks * 0.5);
-          quest.description = `Click ${this.formatNumber(quest.clickTarget)}x AND produce ${this.formatNumber(quest.produceTarget)} donuts`;
+          quest.description = `Click ${this.englishNumber(quest.clickTarget)}x AND produce ${this.englishNumber(quest.produceTarget)} donuts`;
           quest.progress = this.economicNumber(
             this.getDynamicQuestProgress(quest),
           );
@@ -11233,7 +11238,7 @@
             this.economicNumber(this.questTracking.currentRun.questsCompleted) +
             1;
           this.requestQuestCheckpoint();
-          this.showNotification(`Quest completed: ${quest.title}!`, 3000, {
+          this.showNotification(`Quest completed: ${this.questCopy(quest)[0]}!`, 3000, {
             questProgress: true,
           });
         }
@@ -11902,7 +11907,7 @@
         if (group.entries.length === 0) continue;
         const section = document.createElement("div");
         section.className = `quest-section ${group.className}`;
-        section.innerHTML = `<h3>${group.title}</h3>`;
+        GameText.html(section, `<h3>${group.title}</h3>`);
         for (const entry of group.entries) {
           section.appendChild(
             entry.kind === "dynamic"
@@ -12013,24 +12018,67 @@
 
       if (claimedQuests.length === 0) {
         const emptyMsg = document.createElement("p");
-        emptyMsg.textContent = "No completed quests yet.";
+        GameText.text(emptyMsg, "No completed quests yet.");
         emptyMsg.className = "empty-message";
         fragment.appendChild(emptyMsg);
       } else {
         claimedQuests.forEach((quest) => {
           const element = document.createElement("div");
           element.className = "quest-item completed";
-          element.innerHTML = `
+          GameText.html(element, `
             <div class="quest-info">
               <h4>${this.getMilestoneTitle(quest)}</h4>
               <p class="reward-text">Completed!</p>
             </div>
-          `;
+          `);
           fragment.appendChild(element);
         });
       }
 
       container.appendChild(fragment);
+    }
+
+    // Build localized objectives from the numeric targets, including older saves.
+    questCopy(quest) {
+      if (GameText.language === "en") return [quest.title, quest.description];
+      const { message, t } = GameText;
+      const n = this.formatNumber(quest.target);
+      let title = t(quest.title), description;
+      switch (quest.type) {
+        case "click":
+          title = message("Click {0} times", n);
+          description = message("Click the donut {0} times", n);
+          break;
+        case "produce":
+          title = description = message("Produce {0} donuts", n);
+          break;
+        case "buyAny":
+        case "buySpecific": {
+          const building = this.items[quest.buildingType]?.name ?? "building";
+          const label = t(building + (quest.target === 1 ? "" : "s"));
+          title = message("Buy {0} {1}", n, label);
+          description = quest.type === "buyAny" ? message("Purchase any {0} buildings", n) : title;
+          break;
+        }
+        case "timedProduce":
+          description = message("Produce {0} donuts in 60 seconds", n);
+          break;
+        case "multiplier":
+          description = message("Produce {0} donuts for {1}x boost", n, GameText.formats.short.format(quest.reward.amount));
+          break;
+        case "efficiency":
+          description = message("Reach {0} donuts/sec", n);
+          break;
+        case "combo":
+          description = message("Click {0}x AND produce {1} donuts", this.formatNumber(quest.clickTarget), this.formatNumber(quest.produceTarget));
+          break;
+        case "spending":
+          description = message("Spend {0} donuts on buildings", n);
+          break;
+        default:
+          description = t(quest.description);
+      }
+      return [title, description];
     }
 
     renderDynamicSlot(slot) {
@@ -12065,11 +12113,12 @@
           timeInfo = `<span class="time-remaining">${Math.ceil(remaining)}s left</span>`;
         }
 
-        slotDiv.innerHTML = `
+        const [title, description] = this.questCopy(quest);
+        GameText.html(slotDiv, `
           <div class="slot-header ${slot.difficulty}">${slot.difficulty.toUpperCase()}</div>
           <div class="quest-info">
-            <h4>${quest.title}</h4>
-            <p>${quest.description}</p>
+            <h4 translate="no">${escapeHTML(title)}</h4>
+            <p translate="no">${escapeHTML(description)}</p>
             ${timeInfo}
             <div class="quest-progress">
               <div class="progress-bar" style="width: ${progress}%"></div>
@@ -12080,7 +12129,7 @@
           <button class="claim-reward" ${quest.completed && !quest.claimed ? "" : "disabled"}>
             ${quest.claimed ? "Completed" : quest.completed ? "Claim Reward" : "In Progress"}
           </button>
-        `;
+        `);
 
         const claimButton = slotDiv.querySelector(".claim-reward");
         claimButton.addEventListener("click", () => {
@@ -12092,20 +12141,20 @@
         const remaining = Math.ceil((slot.cooldownEnd - now) / 1000);
         const minutes = Math.floor(remaining / 60);
         const seconds = remaining % 60;
-        slotDiv.innerHTML = `
+        GameText.html(slotDiv, `
           <div class="slot-header ${slot.difficulty}">${slot.difficulty.toUpperCase()}</div>
           <div class="cooldown-info">
             <span class="cooldown-timer">${minutes}:${seconds.toString().padStart(2, "0")}</span>
             <p>New quest in...</p>
           </div>
-        `;
+        `);
       } else {
-        slotDiv.innerHTML = `
+        GameText.html(slotDiv, `
           <div class="slot-header ${slot.difficulty}">${slot.difficulty.toUpperCase()}</div>
           <div class="loading-info">
             <p>Generating quest...</p>
           </div>
-        `;
+        `);
       }
 
       return slotDiv;
@@ -12245,7 +12294,7 @@
       );
       const rewardText = `${quest.completed ? "" : "~"}${this.formatNumber(reward)} donuts`;
 
-      questDiv.innerHTML = `
+      GameText.html(questDiv, `
         <div class="quest-info">
           <h4>${title}</h4>
           <div class="quest-progress">
@@ -12257,7 +12306,7 @@
         <button class="claim-reward" ${quest.completed && !quest.claimed ? "" : "disabled"}>
           ${quest.claimed ? "Completed" : quest.completed ? "Claim Reward" : "In Progress"}
         </button>
-      `;
+      `);
 
       const claimButton = questDiv.querySelector(".claim-reward");
       claimButton.addEventListener("click", () => {
@@ -12495,7 +12544,7 @@
         const itemDiv = document.createElement("div");
         itemDiv.className = "auto-buyer-item";
 
-        itemDiv.innerHTML = `
+        GameText.html(itemDiv, `
         <div class="auto-buyer-item-header">
           <img src="img/${key}.webp" alt="${item.name}">
           <span>${item.name}</span>
@@ -12515,7 +12564,7 @@
             data-item="${key}">
           <span>x cost</span>
         </div>
-      `;
+      `);
 
         container.appendChild(itemDiv);
       }
@@ -12832,8 +12881,8 @@
       const render = () => {
         const {chocolate, equipped} = this.donutCoin;
         this.donut.src = equipped ? "img/chocoDonut.webp" : "img/donut5.webp";
-        shop.textContent = chocolate ? (equipped ? "Use classic donut" : "Use chocolate donut")
-          : "Unlock chocolate donut · 1 DonutCoin";
+        GameText.text(shop, chocolate ? (equipped ? "Use classic donut" : "Use chocolate donut")
+          : "Unlock chocolate donut · 1 DonutCoin");
       };
       render();
       shop.onclick = () => {
@@ -12860,11 +12909,11 @@
       // Info panel oluştur
       const infoPanel = document.createElement("div");
       infoPanel.className = "donut-coin-info";
-      infoPanel.innerHTML = `
+      GameText.html(infoPanel, `
       <p>Remaining Time: <span class="time-remaining">24:00:00</span></p>
       <p>Total DonutCoin: <span class="total-coins">0</span></p>
       <p class="message">Spend coins in Settings.</p>
-    `;
+    `);
       donutCoinElement.appendChild(infoPanel);
 
       // Tıklama olayı

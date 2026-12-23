@@ -79,7 +79,7 @@
       this.game.footerContainer.scrollTop = 0;
     }
     build() {
-      this.root.innerHTML = `
+      GameText.html(this.root, `
         <header><img data-field="plant" width="46" height="46" alt=""><h2>Factory</h2>
           <nav aria-label="Factory sections"><button data-view="line">Production</button><button data-view="auto">Automation</button><button data-view="machinery">Machinery</button><button data-view="progression">Growth</button></nav>
           <div class="fx-output"><small>Factory output</small><strong data-field="rate"></strong></div><button data-field="close" aria-label="Close Factory">×</button></header>
@@ -95,7 +95,7 @@
               .filter((k) => !jobs[k] || k === "Cream" || k === "Alloy")
               .map(
                 (k) =>
-                  `<div class="fx-row" data-material="${k}">${image(icons[k], 28)}${k}<b data-field="${k}"></b></div>`,
+                  `<div class="fx-row" data-material="${k}">${image(icons[k], 28)}${k}<b data-field="${k}" data-short="short"></b></div>`,
               )
               .join("")}</div>
             <div class="fx-row"><p data-field="value"></p><button data-field="source"></button></div>
@@ -161,7 +161,7 @@
           <p data-field="report"></p>
         </div>
         <div class="fx-foot" data-field="pinned" hidden><b data-field="goal"></b><p data-field="detail"></p></div>
-        <div data-field="message" role="status"></div>`;
+        <div data-field="message" role="status"></div>`);
       this.fields = Object.fromEntries(
         [...this.root.querySelectorAll("[data-field]")].map((el) => [el.dataset.field, el]),
       );
@@ -235,7 +235,7 @@
     }
     text(key, value) {
       const el = this.fields[key];
-      if (el.textContent !== value) el.textContent = value;
+      GameText.text(el, value);
     }
     refresh() {
       const n = this.net;
@@ -243,7 +243,7 @@
       if (this.owned !== owned) {
         this.owned = owned;
         this.trigger.tabIndex = owned ? 0 : -1;
-        this.trigger.setAttribute("aria-label", owned ? "Open Factory" : "Buy Factory");
+        GameText.attr(this.trigger, "aria-label", owned ? "Open Factory" : "Buy Factory");
       }
       const mega = n.factoryCount >= 100;
       if (mega !== this.mega) {
@@ -300,12 +300,12 @@
     reserveInputs() {
       const f = this.fields,
         r = this.net.state.lines[this.index].rule;
-      f.reserves.innerHTML = Object.keys(jobs[f.autoProduct.value].cost)
+      GameText.html(f.reserves, Object.keys(jobs[f.autoProduct.value].cost)
         .map(
           (k) =>
             `<label>Keep ${k}<input type="number" min="0" max="10000" name="${k}" value="${r?.keep[k] ?? 0}"></label>`,
         )
-        .join("");
+        .join(""));
     }
     automation() {
       const n = this.net,
@@ -384,7 +384,7 @@
         );
         this.ui.disable(b, max || cost.some(([k, q]) => n.stock(k) < q));
         const label = max ? "Max" : level ? "Upgrade" : "Install";
-        if (b.textContent !== label) b.textContent = label;
+        GameText.text(b, label);
       }
     }
     growth() {

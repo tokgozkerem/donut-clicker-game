@@ -1,16 +1,15 @@
 (() => {
   const byId = id => document.getElementById(id);
   const write = (node, value) => {
-    if (node.textContent !== String(value)) node.textContent = value;
+    GameText.text(node, value);
   };
   const motion = () => !matchMedia("(prefers-reduced-motion: reduce)").matches;
   const percent = value => {
     const n = Math.round(value * 1000) / 10;
     return (n > 0 ? "+" : "") + n.toFixed(1) + "%";
   };
-  const short = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
   const price = (g, n) => n >= 1e6 ? g.formatNumber(n) :
-    n > 0 && n < 1 ? n.toPrecision(3) : short.format(n);
+    n > 0 && n < 1 ? n.toPrecision(3) : GameText.formats.short.format(n);
 
   window.MinePanel = class MinePanel {
     constructor(game) {
@@ -18,13 +17,13 @@
       this.root = byId("mine-panel");
       this.rows = game.oreTypes.map((ore, i) => {
         const stock = document.createElement("div");
-        stock.innerHTML = `<img src="img/${ore.type.toLowerCase()}.webp" alt="">
-          <span>${ore.type}</span><b></b><small hidden></small>`;
+        GameText.html(stock, `<img src="img/${ore.type.toLowerCase()}.webp" alt="">
+          <span>${ore.type}</span><b></b><small hidden></small>`);
         byId("mine-stock").append(stock);
         const row = document.createElement("button");
         row.className = "market-ore-card";
         row.dataset.oreType = ore.type;
-        row.innerHTML = `
+        GameText.html(row, `
           <span class="mine-kind">
             <img src="img/${ore.type.toLowerCase()}.webp" alt="">
             <span><b>${ore.type}</b> <span class="mine-count"></span>
@@ -50,7 +49,7 @@
             <span class="mine-tip" hidden></span>
           </span>
           <span class="mine-quote"><span><img src="img/donutMoney.webp" width="15" height="15" alt="Donuts"> <b></b> <em></em></span>
-            <small></small></span>`;
+            <small></small></span>`);
         byId("marketList").append(row);
         const chart = row.querySelector(".mine-chart");
         const tip = chart.lastElementChild;
@@ -179,13 +178,13 @@
         const count = g.ores[ore.type].count;
         total += count;
         value += count * ore.price;
-        write(stock.querySelector("b"), count.toLocaleString("en-US"));
+        write(stock.querySelector("b"), GameText.formats.balance.format(count));
         const held = count - g.availableOre(ore.type);
         const note = stock.querySelector("small");
         note.hidden = held === 0;
         if (held) write(note, g.formatNumber(held) + " held");
       }
-      write(byId("oreCount"), total.toLocaleString("en-US"));
+      write(byId("oreCount"), GameText.formats.balance.format(total));
       write(byId("mine-value"), price(g, value));
       for (const item of this.rows) this.paint(item);
       this.order();

@@ -21,11 +21,10 @@ document.addEventListener("DOMContentLoaded", () => {
   const controls = [...prefs.querySelectorAll("input, select")];
   const storageKey = "donut-clicker:visuals";
   const checked = name => byId("fx-" + name).checked;
-  const normal = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
-  const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 2 });
   function rateText(value) {
+    if (GameText.language !== "en") return GameText.number(value, "perSecond");
     if (value >= 1e15) return value.toExponential(2);
-    return value < 1e6 ? normal.format(value) : compact.format(value);
+    return value < 1e6 ? GameText.formats.rate.format(value) : GameText.formats.compact.format(value);
   }
 
   let storageError = false;
@@ -48,7 +47,7 @@ document.addEventListener("DOMContentLoaded", () => {
     lastBuy = buy?.key;
     const label = buy ? game.items[buy.key].name + " ×" + quantity + "  ·  " : "";
     const gain = "+" + rateText(pending) + " / sec";
-    reward.textContent = label + gain;
+    GameText.text(reward, label + gain);
     clearTimeout(rewardTimer);
     rewardTimer = setTimeout(() => { reward.textContent = ""; }, 1450);
     if (milestone && checked("sound")) game.sounds.play("milestone");
@@ -90,7 +89,7 @@ document.addEventListener("DOMContentLoaded", () => {
       fill: stage ? .08 + .018 * stage + .006 * Math.min(9, Math.log10(1 + base)) : 0,
     };
     if (!quiet && !buy && previous && s.base === previous.base && s.rate === previous.rate && boost === previous.boost) return;
-    rate.dataset.rate = (s.rate > 0 ? "+" : "") + rateText(s.rate) + " / sec";
+    rate.dataset.rate = (s.rate > 0 ? "+" : "") + rateText(s.rate) + GameText.t(" / sec");
     document.querySelector(".donut-wrapper").style.setProperty(
       "--heat", enabled && stage ? Math.min(1, s.power + (s.boost ? .25 : 0)) : 0
     );
@@ -114,11 +113,11 @@ document.addEventListener("DOMContentLoaded", () => {
     for (const input of controls) input.disabled = input.id !== "fx-enabled" && !enabled;
     byId("fx-motion").disabled = reduced.matches || !enabled;
     byId("fx-particles").disabled = !enabled || reduced.matches || checked("motion");
-    byId("fx-note").textContent = storageError ? "Settings apply only to this page." :
+    GameText.text(byId("fx-note"), storageError ? "Settings apply only to this page." :
       !scene.ctx ? "Canvas unavailable. Motion effects are off." :
       !enabled ? "Bakery effects are off." :
       reduced.matches ? "Your device requests reduced motion." :
-      "Auto lowers detail if frames slow down. Sounds play at milestones.";
+      "Auto lowers detail if frames slow down. Sounds play at milestones.");
     refresh(true);
   }
   prefs.addEventListener("change", () => {
@@ -128,6 +127,7 @@ document.addEventListener("DOMContentLoaded", () => {
     } catch { storageError = true; }
     settings();
   });
+  document.addEventListener("game-language", settings);
   reduced.addEventListener("change", settings);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(true); });
   settings();

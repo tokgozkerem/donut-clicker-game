@@ -40,7 +40,7 @@
       .map((k) => `<option value="${k}" ${current === k ? "selected" : ""}>${label(k)}</option>`)
       .join("");
   const text = (node, value) => {
-    if (node.textContent !== value) node.textContent = value;
+    GameText.text(node, value);
   };
 
   class ProductionPanel {
@@ -60,7 +60,7 @@
       this.dialog.onchange = (e) => {
         if (e.target.name === "mode") {
           const heading = e.target.closest(".pn-rule").querySelector("h3");
-          heading.innerHTML = ruleHeading(e.target.value, heading.dataset.priority);
+          GameText.html(heading, ruleHeading(e.target.value, heading.dataset.priority));
         }
         if (this.tab === "specials") {
           if (e.target.id.startsWith("pn-target-")) this.selectedTarget = e.target.value;
@@ -80,7 +80,7 @@
           e.stopPropagation();
           this.open(tab);
         });
-        img.title = "Open " + label + " after purchase";
+        GameText.attr(img, "title", "Open " + label + " after purchase");
       }
       this.refresh();
     }
@@ -109,9 +109,9 @@
         return;
       }
       this.tab = tab;
-      this.nav.innerHTML = Object.entries(tabs)
+      GameText.html(this.nav, Object.entries(tabs)
         .map(([k, [label]]) => button("tab", label, k))
-        .join("");
+        .join(""));
       this.render();
       this.dialog.showModal();
       this.game.sounds.play("tab");
@@ -245,7 +245,7 @@
           ${button("cancelEvent", "Cancel & return deposit")} ${button("claimRefund", "Collect deposit")}
           <p>Only new actions count. Timeout returns the deposit. Completed crafts are final.</p></article>`;
       }
-      this.body.innerHTML = `<p class="pn-intro">${intro}</p><div class="pn-grid">${cards}</div>`;
+      GameText.html(this.body, `<p class="pn-intro">${intro}</p><div class="pn-grid">${cards}</div>`);
       this.update();
     }
     cardPower(key, title, detail) {

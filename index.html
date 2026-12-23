@@ -104,11 +104,11 @@
     />
 
     <!-- CSS -->
-    <link rel="stylesheet" href="styles.css?v=b53dfbe9bb02" />
-    <link rel="stylesheet" href="production-panel.css?v=1.8.0.2" />
+    <link rel="stylesheet" href="styles.css?v=languages1" />
+    <link rel="stylesheet" href="production-panel.css?v=languages1" />
     <link rel="stylesheet" href="store-visibility.css?v=1.4.4" />
 
-    <link rel="stylesheet" href="visuals/bakery.css?v=20261217-panels2" />
+    <link rel="stylesheet" href="visuals/bakery.css?v=languages1" />
 
     <!-- Icons / Preload -->
     <link rel="icon" href="img/donutPixelArt.webp" type="image/webp" />
@@ -310,6 +310,16 @@
           <button type="button" id="close-settings-menu" aria-label="Close Settings">&times;</button>
         </div>
         <div class="panel-body">
+          <label class="language-row" for="game-language">Language
+            <select id="game-language">
+              <option value="en" lang="en">English</option>
+              <option value="zh-CN" lang="zh-CN">简体中文</option>
+              <option value="ko" lang="ko">한국어</option>
+              <option value="ja" lang="ja">日本語</option>
+              <option value="es" lang="es">Español</option>
+            </select>
+          </label>
+          <small id="language-error" hidden role="alert">Language unavailable. Try again.</small>
           <fieldset id="sound-settings">
             <legend>Sound</legend>
             <div class="volume-row">
@@ -1261,7 +1271,7 @@
           </div>
           <div id="store-title" class="title">Store</div>
           <div id="upgrade-container">
-            <div id="upgrade-list">
+            <div id="upgrade-list" data-empty="Buy a Cursor to unlock upgrades">
               <!-- Burada upgrade'ler görünecek -->
             </div>
           </div>
@@ -1753,14 +1763,14 @@
       </div>
     </div>
 
-    <script defer src="game-content.js?v=1.5.5"></script>
+    <script defer src="game-content.js?v=languages1"></script>
     <script defer src="factory-rules.js?v=1.8.0"></script>
     <script defer src="production-network.js?v=1.8.1"></script>
-    <script defer src="factory-panel.js?v=1.8.0.2"></script>
-    <script defer src="production-panel.js?v=2e181b2bc3c8"></script>
-    <script defer src="mine-panel.js?v=1.8.4"></script>
-    <script defer src="script.js?v=20261217-panels1"></script>
+    <script defer src="factory-panel.js?v=languages1"></script>
+    <script defer src="production-panel.js?v=languages1"></script>
+    <script defer src="mine-panel.js?v=languages1"></script>
+    <script defer src="script.js?v=languages1"></script>
     <script defer src="visuals/renderer.js?v=f077ce11a1f1"></script>
-    <script defer src="visuals/bakery.js?v=f034abfe9c5c"></script>
+    <script defer src="visuals/bakery.js?v=languages1"></script>
   </body>
 </html>

@@ -750,6 +750,6 @@
   color: #ffb79d;
 }
 #factory-panel [data-material].short b::after {
-  content: " short";
+  content: " " attr(data-short);
   font-size: 11px;
 }

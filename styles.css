@@ -7664,7 +7664,7 @@ html:not(.allow-ads) :is(.store-top-ad, .ad-container),
   border-radius: 14px;
 }
 #upgrade-list:not(:has(> *))::before {
-  content: "Buy a Cursor to unlock upgrades";
+  content: attr(data-empty);
   color: #ffeab6;
   margin: auto;
   font: 14px/1.4 system-ui;

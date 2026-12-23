@@ -874,3 +874,185 @@
 
   window.DonutClickerContent = { createUpgradeDefinitions, createBuildingDefinitions };
 })();
+
+// English presentation strings are the catalog keys. Save IDs, form values,
+// element attributes used by game logic and player names stay canonical.
+window.GameText = (() => {
+  const selector = globalThis.document?.getElementById("game-language");
+  const languages = new Set(Array.from(selector?.options ?? [], option => option.value));
+  const preference = "donut-clicker:language";
+  const originals = new WeakMap();
+  const attributes = ["title", "aria-label", "alt", "placeholder", "data-short"];
+  const skip = "script, style, ins, .logo-wrapper, #game-language, [translate=no]";
+  const names = ".farm-roster-name, .breed-card-name, .breed-parent-name, .breed-active-name";
+  const englishTitle = globalThis.document?.title;
+  let language = "en", catalog = {}, fragments, formats, request = 0;
+
+  function initialLanguage() {
+    try {
+      const saved = localStorage.getItem(preference);
+      if (languages.has(saved)) return saved;
+    } catch { /* Preferences are optional. */ }
+    const primary = navigator.language.split("-")[0];
+    return primary === "zh" ? "zh-CN" : languages.has(primary) ? primary : "en";
+  }
+
+  function lookup(key) {
+    return Object.hasOwn(catalog, key) ? catalog[key] : key;
+  }
+
+  // Small labels also occur in composite status lines (goods, buildings,
+  // timers). Match whole phrases, longest first, without touching markup.
+  function t(value) {
+    const source = String(value);
+    if (language === "en" || !/[a-z]/i.test(source)) return source;
+    const key = source.trim().replace(/\s+/g, " ");
+    if (Object.hasOwn(catalog, key)) {
+      return source.replace(source.trim(), () => catalog[key]);
+    }
+    // Upgrade descriptions are quoted in the Store.
+    if (key.startsWith('"') && key.endsWith('"')) {
+      return '"' + lookup(key.slice(1, -1)) + '"';
+    }
+    return source.replace(fragments, lookup);
+  }
+
+  function message(key, ...args) {
+    return lookup(key).replace(/\{(\d+)\}/g, (_, i) => args[i]);
+  }
+
+  function label(el, source) {
+    if (el.id === "bakery-name") {
+      const match = source.match(/^(.+)'s Bakery$/);
+      return match ? message("{0}'s Bakery", match[1]) : source;
+    }
+    if (el.matches(names)) {
+      return source.replace(/^(Chicken|Cow|Sheep|Bees|Pigs)(?= #\d+)/, lookup);
+    }
+    return t(source);
+  }
+
+  function translateNode(node) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      if (!/[a-z]/i.test(node.data) && !originals.has(node)) return;
+      const source = originals.get(node) ?? node.data;
+      const result = label(node.parentElement, source);
+      if (result !== node.data) {
+        originals.set(node, source);
+        node.data = result;
+      }
+      if (language === "en") originals.delete(node);
+    } else {
+      for (const key of attributes) {
+        const attr = node.getAttributeNode(key);
+        if (!attr || key === "title" && node.matches(".breed-animal-card")) continue;
+        const source = originals.get(attr) ?? attr.value;
+        const result = t(source);
+        if (result !== attr.value) {
+          originals.set(attr, source);
+          attr.value = result;
+        }
+        if (language === "en") originals.delete(attr);
+      }
+    }
+  }
+
+  function translateTree(root) {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+      acceptNode: node => node.nodeType === 1 && node.matches(skip)
+        ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+    });
+    while (walker.nextNode()) translateNode(walker.currentNode);
+  }
+
+  function html(el, markup) {
+    el.innerHTML = markup;
+    if (language !== "en") translateTree(el);
+  }
+
+  function text(el, value) {
+    const source = String(value);
+    const result = el.id === "bakery-name" ? label(el, source) : t(source);
+    if (el.textContent !== result) el.textContent = result;
+    if (el.firstChild && language !== "en") {
+      if (source !== result) originals.set(el.firstChild, source);
+      else originals.delete(el.firstChild);
+    }
+  }
+
+  function attr(el, key, value) {
+    const result = t(value);
+    if (el.getAttribute(key) !== result) el.setAttribute(key, result);
+    if (language !== "en") originals.set(el.getAttributeNode(key), String(value));
+  }
+
+  function configure(locale) {
+    const number = options => new Intl.NumberFormat(locale, options);
+    formats = {
+      balance: number(), short: number({maximumFractionDigits: 2}),
+      rate: number({maximumFractionDigits: 1}),
+      compact: number({notation:"compact", maximumFractionDigits: 2}),
+      large: number({notation:"compact", maximumFractionDigits: 3}),
+      scientific: number({notation:"scientific", maximumFractionDigits: 2})
+    };
+  }
+
+  function number(value, type) {
+    const large = value >= (language === "es" ? 1e6 : 1e4);
+    if (value >= 1e15) return formats.scientific.format(value);
+    if (large) return formats.large.format(value);
+    return type === "perSecond" ? formats.rate.format(value) : formats.balance.format(Math.floor(value));
+  }
+
+  async function change(next, save) {
+    if (!languages.has(next)) return;
+    const pending = ++request;
+    let data = {};
+    try {
+      if (next !== "en") {
+        const response = await fetch("locales/" + next + ".json?v=1");
+        if (!response.ok) throw new Error(response.statusText);
+        data = await response.json();
+        if (!data || Array.isArray(data) || typeof data !== "object" ||
+            !Object.values(data).every(value => typeof value === "string")) {
+          throw new Error("Invalid language file");
+        }
+      }
+    } catch {
+      if (pending !== request) return;
+      selector.value = language;
+      document.getElementById("language-error").hidden = false;
+      return;
+    }
+    if (pending !== request) return;
+    document.getElementById("language-error").hidden = true;
+    selector.value = language = next;
+    document.documentElement.lang = language;
+    if (save) {
+      try { localStorage.setItem(preference, language); } catch { /* Session only. */ }
+    }
+    catalog = data;
+    // Include full clauses as well as short labels in composed messages.
+    const terms = Object.keys(data).filter(key => !key.includes("{") && key.length > 0)
+      .sort((a,b) => b.length - a.length)
+      .map(key => key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    fragments = new RegExp("(?<![A-Za-z])(?:" + terms.join("|") + ")(?![A-Za-z])", "g");
+    configure(language);
+    translateTree(document.body);
+    document.title = t(englishTitle);
+    attr(document.getElementById("upgrade-list"), "data-empty", "Buy a Cursor to unlock upgrades");
+    document.dispatchEvent(new Event("game-language"));
+  }
+
+  configure(language);
+  if (selector) {
+    selector.addEventListener("change", () => change(selector.value, true));
+    const initial = initialLanguage();
+    if (initial !== language) change(initial, false);
+  }
+  return {
+    t, message, html, text, attr, number,
+    get language() { return language; },
+    get formats() { return formats; }
+  };
+})();
