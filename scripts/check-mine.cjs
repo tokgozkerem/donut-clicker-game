@@ -65,7 +65,7 @@ const root = path.resolve(__dirname, "..");
         if (overlap > 0) {
           assert(await page.evaluate(([x,y]) =>
             !!document.elementFromPoint(x,y)?.closest("#footer-container"),
-            [guides.x + guides.width / 2, guides.y + guides.height - 4]));
+            [guides.x + guides.width / 2, panel.y + overlap / 2]));
         }
         if (height === 707) {
           await page.click("#close-mine-panel");
