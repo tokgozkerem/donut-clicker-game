@@ -104,7 +104,7 @@
     />
 
     <!-- CSS -->
-    <link rel="stylesheet" href="styles.css?v=pasture2" />
+    <link rel="stylesheet" href="styles.css?v=garden1" />
     <link rel="stylesheet" href="production-panel.css?v=languages1" />
     <link rel="stylesheet" href="store-visibility.css?v=1.4.4" />
 
@@ -1042,6 +1042,7 @@
                 <canvas width="480" height="270" id="farm-scene" aria-hidden="true"></canvas>
                 <div id="farm-buildings"></div>
                 <div id="farm-herd"></div>
+                <div id="garden-surface" hidden tabindex="0" aria-label="Garden editor"></div>
               </div>
               <div class="pasture-footer">
                 <div id="pasture-pages" hidden>
@@ -1050,8 +1051,29 @@
                   <button type="button" aria-label="Next pasture">›</button>
                 </div>
                 <span id="pasture-hint"></span>
+                <button class="farm-btn" id="decorate-farm" aria-controls="garden-editor">Decorate</button>
                 <button class="farm-btn" id="pasture-barn">Barn</button>
               </div>
+              <section id="garden-editor" hidden>
+                <div class="garden-tools">
+                  <button data-panel="garden">Garden</button>
+                  <button data-panel="land">Landscape</button>
+                  <button data-panel="house">Buildings</button>
+                  <button data-tool="undo" aria-label="Undo" title="Undo">↶</button>
+                  <button data-tool="redo" aria-label="Redo" title="Redo">↷</button>
+                  <button data-tool="done">Done</button>
+                </div>
+                <div id="garden-options"></div>
+                <div class="garden-tools" id="garden-item">
+                  <button data-tool="move">Move</button>
+                  <button data-tool="smaller" aria-label="Smaller">−</button>
+                  <button data-tool="larger" aria-label="Larger">+</button>
+                  <button data-tool="flip">Flip</button>
+                  <button data-tool="copy">Copy</button>
+                  <button data-tool="remove">Remove</button>
+                </div>
+                <div id="garden-tip" role="status"></div>
+              </section>
               <section id="building-detail" hidden>
                 <div class="building-summary">
                   <canvas width="40" height="34" aria-hidden="true"></canvas>
@@ -1817,11 +1839,12 @@
     <script defer src="factory-panel.js?v=languages1"></script>
     <script defer src="production-panel.js?v=languages1"></script>
     <script defer src="mine-panel.js?v=languages1"></script>
-    <script defer src="visuals/farm-landscape.js"></script>
-    <script defer src="visuals/farm-habitats.js?v=pasture2"></script>
+    <script defer src="visuals/farm-landscape.js?v=garden1"></script>
+    <script defer src="visuals/farm-habitats.js?v=garden1"></script>
     <script defer src="visuals/farm-animals.js"></script>
-    <script defer src="visuals/farm-overview.js?v=pasture2"></script>
-    <script defer src="script.js?v=pasture2"></script>
+    <script defer src="visuals/farm-decor.js?v=garden1"></script>
+    <script defer src="visuals/farm-overview.js?v=garden1"></script>
+    <script defer src="script.js?v=garden1"></script>
     <script defer src="visuals/renderer.js?v=f077ce11a1f1"></script>
     <script defer src="visuals/bakery.js?v=languages1"></script>
   </body>

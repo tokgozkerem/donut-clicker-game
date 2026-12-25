@@ -19,6 +19,7 @@ class FarmOverview {
     this.page = 0;
     this.actors = [];
     this.frame = this.frame.bind(this);
+    this.decor = new FarmDecor(this);
     this.pages.querySelectorAll("button").forEach((button, i) => {
       button.onclick = () => {
         this.page += i ? 1 : -1;
@@ -135,6 +136,7 @@ class FarmOverview {
   }
 
   stop() {
+    this.decor.close();
     cancelAnimationFrame(this.animation);
     this.animation = null;
     this.nextFrame = 0;
@@ -242,6 +244,13 @@ class FarmOverview {
     const motion = this.reduced.matches ? 0 : seconds;
     const ctx = this.ctx;
     this.drawSky(seconds, motion);
+
+
+    if (this.decor.active) {
+      this.decor.drawSelection(ctx);
+      return;
+    }
+
     for (const plot of this.plots) FarmHabitats.indicators(ctx, plot.x, 120, plot.signals);
 
     // Independent walking lanes leave space for product bubbles and touch targets.
@@ -276,22 +285,25 @@ class FarmOverview {
     const light = Math.cos(angle);
     const night = Math.max(0, Math.min(1, 0.5 - light * 2));
     const weather = Math.floor(seconds / 75) % 4;
-    const rain = weather === 2;
+    const design = this.game.farmState.decor;
+    const snow = weather === 2 && design.season === 3;
+    const rain = weather === 2 && !snow;
     const period = Math.abs(light) < 0.25 ? (Math.sin(angle) > 0 ? "Dusk" : "Dawn") : light > 0 ? "Day" : "Night";
-    const label = period + " · " + (rain ? "Showers" : weather ? "Cloudy" : "Clear");
+    const label = period + " · " + (snow ? "Snow" : rain ? "Showers" : weather ? "Cloudy" : "Clear");
     if (this.sky.dataset.label !== label) {
       GameText.text(this.sky, label);
       this.sky.dataset.label = label;
     }
 
-    const key = this.levels.join(",");
+    const key = this.levels.join(",") + ":" + this.decor.revision;
     if (key !== this.backgroundKey) {
       const backdrop = this.landscape.getContext("2d");
       const lights = this.lights.getContext("2d");
       lights.clearRect(0, 0, 480, 270);
-      FarmLandscape.draw(backdrop);
+      FarmLandscape.draw(backdrop, design);
       this.plots.forEach(({ type, x }, i) =>
-        FarmHabitats.draw(backdrop, type, x, 120, this.levels[i], lights));
+        FarmHabitats.draw(backdrop, type, x, 120, this.decor.active && this.decor.panel === "house" ? Math.max(this.levels[i], 0) : this.levels[i], lights, design.houses[i]));
+      this.decor.draw(backdrop, lights);
       this.backgroundKey = key;
     }
     ctx.drawImage(this.landscape, 0, 0);
@@ -325,6 +337,14 @@ class FarmOverview {
       ctx.fillRect(left, top + 6, 55, 4);
       ctx.fillRect(left + 8, top + 3, 37, 5);
       ctx.fillRect(left + 16, top, 19, 4);
+    }
+    if (snow || design.season === 2 && !rain) {
+      ctx.fillStyle = snow ? "#ffffffdb" : "#c95522cb";
+      for (let i = 0; i < (snow ? 78 : 12); i++) {
+        const y = (i * 43 + motion * (snow ? 18 : 12)) % 270;
+        const x = (i * 103 + 480 + 9 * Math.sin(i + y / 16) - y / 3) % 480;
+        ctx.fillRect(Math.floor(x), Math.floor(y), snow ? 1 + i % 2 : 3, 2);
+      }
     }
     if (rain) {
       ctx.fillStyle = "#293e6938";

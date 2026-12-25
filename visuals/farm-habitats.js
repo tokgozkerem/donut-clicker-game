@@ -11,8 +11,17 @@
     pigs:    [21, 21, 15, "#613c68", "#9d5487", "#f696a1", "#ffb78d"],
   };
 
-  function draw(ctx, type, x, y, level, lights) {
-    const [width, height, pitch, shade, roof, gleam, wall] = buildings[type];
+  function draw(ctx, type, x, y, level, lights, style) {
+    const [width, height, pitch, ...original] = buildings[type];
+    const [shade, roof, gleam, wall] = [
+      original,
+      ["#873143","#cf4551","#ff9474","#fff0c1"],
+      ["#235668","#23958a","#80e3ac","#ffd295"],
+      ["#563065","#9256b5","#eaa6ff","#ffc6db"],
+      ["#274570","#4c87d6","#99dafa","#d6ecff"],
+      ["#733d23","#dc7b22","#ffc840","#ffe6ad"],
+      ["#26293d","#474d69","#938bae","#dee4dc"]
+    ][style.paint];
     const rect = (dx, dy, w, h, color) => {
       ctx.fillStyle = color;
       ctx.fillRect(x + dx, y + dy, w, h);
@@ -121,7 +130,9 @@
     // Stepped gables, staggered tiles and continuous ridge cap.
     for (let row = 0; row <= pitch; row++) {
       const t = row / pitch;
-      const slope = type === "cow" ? Math.min(1.45 * t, 0.6 + 0.4 * t) : t;
+      const slope = style.roof === 1 ? Math.sqrt(2 * t - t * t) :
+        style.roof === 2 ? 0.33 + 0.67 * t :
+        type === "cow" ? Math.min(1.45 * t, 0.6 + 0.4 * t) : t;
       const span = Math.round(slope * (width + 3));
       const top = peak + row, edge = center + span;
       rect(center - span - 2, top, span * 2 + 22, 1, ink);
@@ -141,6 +152,12 @@
     rect(center - 2, peak - 2, 22, 3, shade);
     rect(center - 1, peak - 2, 19, 1, gleam);
 
+    if (style.roof === 2) {
+      rect(center - 8, peak - 3, 35, 4, shade);
+      rect(center - 8, peak - 3, 35, 1, gleam);
+      for (let i = left - 2; i < right + 17; i += 5)
+        rect(i, eave, 4, 3, i % 2 ? gleam : roof);
+    }
     if (type === "bees") {
       for (let j = floor - 9; j > eave; j -= 7) {
         rect(left - 1, j, 26, 2, timber);

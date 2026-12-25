@@ -1,10 +1,29 @@
 // Static 480 × 270 backdrop. Keep scenery identical across habitat redraws.
 window.FarmLandscape = {
-  draw(ctx) {
+  draw(ctx, { season, rail, path }) {
+    const palettes = [
+      {},
+      { "#65c5ef":"#34b6ed", "#a9d867":"#8dcc4d", "#b3dc66":"#a1d653", "#99d063":"#77bf46",
+        "#65af3f":"#429947", "#9bce3d":"#70bf43", "#82bf52":"#67ab32" },
+      { "#65c5ef":"#eb9474", "#79d1f6":"#f6af81", "#94defa":"#ffc18d", "#aaebf9":"#ffcc92",
+        "#c5f3ed":"#ffdbab", "#a9d867":"#e7b45b", "#b3dc66":"#efbe63", "#99d063":"#dc9c49",
+        "#65af3f":"#e96122", "#9bce3d":"#ffac29", "#398848":"#a43929", "#a5d340":"#ffcf50",
+        "#63b03d":"#fa802c", "#82bf52":"#b46630", "#d1e972":"#ffdd83", "#72b44e":"#c75e31",
+        "#a0cf52":"#ff9b37", "#98c758":"#ca8239", "#509999":"#986064", "#397f79":"#86424a" },
+      { "#65c5ef":"#829ede", "#a9d867":"#e6f4ff", "#b3dc66":"#f8fdff", "#99d063":"#c9e6fa",
+        "#65af3f":"#a4cedf", "#9bce3d":"#f5fcff", "#398848":"#6894ae", "#a5d340":"#ffffff",
+        "#63b03d":"#d4ebff", "#82bf52":"#a9cce9", "#d1e972":"#ffffff", "#72b44e":"#99c1cc",
+        "#a0cf52":"#eafaff", "#98c758":"#a2c6e5", "#509999":"#759bb9", "#397f79":"#4d7193",
+        "#45bfd5":"#a7dafa", "#69e0dc":"#eafaff", "#72b250":"#aecce5", "#79b451":"#cae5fa" }
+    ];
+    const palette = palettes[season];
+    const road = [["#d7a663","#f6d48b"],["#746877","#c6bdba"],["#914b44","#e7926b"],["#967951","#f6e5c4"]][path];
+    if (path) Object.assign(palette, { "#d7a663": road[0], "#dca969": road[0], "#f6d48b": road[1],
+      "#e7bb72": road[0], "#e8b972": road[0] });
     let seed = 127;
     const random = n => (seed = seed * 16807 % 2147483647) % n;
     const box = (color, x, y, w, h = 1) => {
-      ctx.fillStyle = color;
+      ctx.fillStyle = palette[color] || color;
       ctx.fillRect(Math.round(x), Math.round(y), w, h);
     };
     const oval = (color, x, y, rx, ry) => {
@@ -47,6 +66,22 @@ window.FarmLandscape = {
       oval("#a0cf52", x - 4, y - 6, 6, 3);
     }
     function fence(start, end, y) {
+      if (rail === 3) return;
+      if (rail === 1 || rail === 2) {
+        const [edge, face, glint] = rail === 1 ? ["#947361","#ffeecb","#ffffff"] : ["#302339","#625874","#c0a3ba"];
+        for (const dy of [-12, -5]) {
+          box(edge, start, y + dy, end - start, 4);
+          box(glint, start, y + dy, end - start, 1);
+        }
+        for (let x = start; x < end; x += 10) {
+          const width = rail === 1 ? 7 : 4;
+          box(edge, x, y - 15, width, 16);
+          box(face, x + 1, y - 15, width - 2, 14);
+          box(glint, x + 1, y - 17, width - 2, 2);
+          box(rail === 1 ? glint : "#ffd46a", x + 2, y - 19, 3, 3);
+        }
+        return;
+      }
       for (const dy of [-13, -7]) {
         box("#91553a", start, y + dy, end - start, 4);
         box("#e9a85d", start, y + dy, end - start, 3);
@@ -88,6 +123,26 @@ window.FarmLandscape = {
         if (y > 143) box("#dca969", center - width - 2, y, width * 2 + 4);
         box("#f6d48b", center - width, y, width * 2);
         if (random(3) === 0) box("#e8b972", center - width + random(width * 2), y, 3);
+      }
+    }
+    if (path) {
+      // Stagger the joints so stones follow the bend in the road.
+      for (let x = 0; x < 480; x++) {
+        const y = 134 + Math.round(3 * Math.sin(x / 20));
+        box(road[0], x, y + 1, 1);
+        if (x % 12 === 0) box(road[0], x, y - 5, 1, 6);
+        if (x % 12 === 6) box(road[0], x, y + 1, 1, 6);
+        if (x % 12 < 10) box("#ffffff70", x, y - 4, 1);
+      }
+      for (let y = 142; y < 270; y++) {
+        const center = 240 + 15 * Math.sin((y - 133) / 21);
+        const width = 8 + Math.floor((y - 116) / 14);
+        if (y % 7 === 0) box(road[0], center - width, y, width * 2);
+        else {
+          if (y % 7 === 1) box("#ffffff66", center - width, y, width * 2);
+          for (let dx = -width + (y % 14 < 7 ? 3 : 10); dx < width; dx += 14)
+            box(road[0], center + dx, y, 1);
+        }
       }
     }
     for (let i = 0; i < 520; i++) {

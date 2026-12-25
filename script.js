@@ -2567,6 +2567,7 @@
     createDefaultFarmState() {
       return {
         farmVersion: 1,
+        decor: FarmDecor.defaults(),
         habitats: Object.fromEntries(Object.keys(this.farmAnimalDefs).map(type =>
           [type, { level: 0, produced: 0, paused: false }]
         )),
@@ -7244,8 +7245,8 @@
         ore.trend = 0;
       });
       this.orePurchaseLimit = 10;
-      const { mastery, habitats, companion } = this.farmState;
-      this.farmState = { ...this.createDefaultFarmState(), mastery, habitats, companion };
+      const { mastery, habitats, companion, decor } = this.farmState;
+      this.farmState = { ...this.createDefaultFarmState(), mastery, habitats, companion, decor };
       this.updateFarmCareDisplay();
       this.farmNextAnimalId = 1;
       this._breedSelection = {};
@@ -9355,6 +9356,7 @@
             count(v.progress)));
       const farmState = (v) =>
         fields(v, {
+          decor: d => FarmDecor.valid(d, v),
           habitats: h => object(h) &&
             Object.keys(h).every(type => Object.hasOwn(this.farmAnimalDefs, type)) &&
             Object.keys(this.farmAnimalDefs).every(type => {
