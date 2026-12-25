@@ -104,7 +104,7 @@
     />
 
     <!-- CSS -->
-    <link rel="stylesheet" href="styles.css?v=languages1" />
+    <link rel="stylesheet" href="styles.css?v=pasture1" />
     <link rel="stylesheet" href="production-panel.css?v=languages1" />
     <link rel="stylesheet" href="store-visibility.css?v=1.4.4" />
 
@@ -882,7 +882,7 @@
         </div>
         <!-- Farm Panel -->
         <div id="farm-panel" class="footer-panel hidden">
-          <span id="close-farm-panel" class="close-btn">&times;</span>
+          <button id="close-farm-panel" class="close-btn" aria-label="Close">&times;</button>
           <div class="farm-topbar">
             <img
               src="img/farm.webp"
@@ -1030,14 +1030,45 @@
             </div>
           </div>
           <div class="farm-tabs">
-            <button class="farm-tab active" data-tab="barn">Barn</button>
+            <button class="farm-tab active" data-tab="overview">Overview</button>
+            <button class="farm-tab" data-tab="barn">Barn</button>
             <button class="farm-tab" data-tab="breeding">Breeding</button>
             <button class="farm-tab" data-tab="contracts">Contracts</button>
             <button class="farm-tab" data-tab="collection">Collection</button>
           </div>
           <div class="farm-content">
+            <div class="farm-tab-content" data-tab="overview" id="farm-overview">
+              <div class="pasture">
+                <canvas width="480" height="270" id="farm-scene" aria-hidden="true"></canvas>
+                <span id="farm-sky"></span>
+                <div id="farm-herd"></div>
+              </div>
+              <div class="pasture-footer">
+                <div id="pasture-pages" hidden>
+                  <button type="button" aria-label="Previous pasture">‹</button>
+                  <span></span>
+                  <button type="button" aria-label="Next pasture">›</button>
+                </div>
+                <span id="pasture-hint"></span>
+                <button class="farm-btn" id="pasture-barn">Barn</button>
+              </div>
+              <div id="pasture-detail" hidden>
+                <canvas width="40" height="34" aria-hidden="true"></canvas>
+                <div>
+                  <strong translate="no"></strong>
+                  <span class="pasture-species"></span>
+                  <div class="pasture-traits"></div>
+                </div>
+                <div class="pasture-stock">
+                  <b></b>
+                  <div></div>
+                  <progress></progress>
+                </div>
+                <button aria-label="Close">×</button>
+              </div>
+            </div>
             <!-- Barn Tab -->
-            <div class="farm-tab-content" data-tab="barn">
+            <div class="farm-tab-content hidden" data-tab="barn">
               <section id="farm-sanctuary" aria-label="Rare companions">
                 <div><strong></strong><span></span></div>
                 <div class="farm-companions" role="group" aria-label="Choose a herd leader"></div>
@@ -1769,7 +1800,11 @@
     <script defer src="factory-panel.js?v=languages1"></script>
     <script defer src="production-panel.js?v=languages1"></script>
     <script defer src="mine-panel.js?v=languages1"></script>
-    <script defer src="script.js?v=languages1"></script>
+    <script defer src="visuals/farm-landscape.js"></script>
+    <script defer src="visuals/farm-habitats.js"></script>
+    <script defer src="visuals/farm-animals.js"></script>
+    <script defer src="visuals/farm-overview.js"></script>
+    <script defer src="script.js?v=pasture1"></script>
     <script defer src="visuals/renderer.js?v=f077ce11a1f1"></script>
     <script defer src="visuals/bakery.js?v=languages1"></script>
   </body>

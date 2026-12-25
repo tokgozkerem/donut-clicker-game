@@ -686,7 +686,7 @@
         { id: "golden", name: "Golden", effect: { allEffects: 0.1 } },
       ];
       this.farmState = this.createDefaultFarmState();
-      this.farmActiveTab = "barn";
+      this.farmActiveTab = "overview";
       this.farmNextAnimalId = 1;
       this.ingredientTypes = [
         {
@@ -2897,7 +2897,10 @@
             (careRate > 0 ? careGoods / (animals.length * careRate) : 0) +
             (normalRate > 0 ? normalGoods / (animals.length * normalRate) : 0);
           const produced = careGoods + normalGoods;
+          const before = fs.storage[good];
           fs.storage[good] += produced;
+          if (Math.floor(fs.storage[good]) > Math.floor(before))
+            this.farmOverview?.produced(type);
           // Count actual output only. Sales, crate rewards and refunds never advance discovery.
           const habitat = fs.habitats[type];
           if (habitat.level === 2 && habitat.produced < discoveryTarget) {
@@ -4642,7 +4645,10 @@
           GameText.attr(barnTab, "aria-label", "Barn · discovery ready");
         } else barnTab.removeAttribute("aria-label");
         // Only update the active tab for performance
-        if (this.farmActiveTab === "barn") this.updateFarmBarnTab();
+        if (this.farmActiveTab === "overview") {
+          this.farmOverview ??= new FarmOverview(this);
+          this.farmOverview.update();
+        } else if (this.farmActiveTab === "barn") this.updateFarmBarnTab();
         else if (this.farmActiveTab === "contracts")
           this.updateFarmContractsTab();
         else if (this.farmActiveTab === "breeding")
@@ -5644,28 +5650,29 @@
 
     // --- Farm Panel Tab switching ---
     setupFarmTabs() {
-      const tabs = document.querySelectorAll(".farm-tab");
-      tabs.forEach((tab) => {
+      for (const tab of document.querySelectorAll(".farm-tab")) {
         tab.addEventListener("click", () => {
           if (!tab.classList.contains("active")) this.sounds.play("tab");
-          tabs.forEach((t) => t.classList.remove("active"));
-          tab.classList.add("active");
-          const tabName = tab.dataset.tab;
-          this.farmActiveTab = tabName;
-          document.querySelectorAll(".farm-tab-content").forEach((tc) => {
-            tc.classList.toggle("hidden", tc.dataset.tab !== tabName);
-          });
-          // Reset breeding rendered flag so it does a fresh render when tab opens
-          if (tabName === "breeding") {
-            const breedContainer = document.getElementById(
-              "farm-breeding-slots",
-            );
-            if (breedContainer) delete breedContainer.dataset.rendered;
-          }
-          // Immediately update the newly visible tab
-          this.updateFarmDisplay();
+          this.selectFarmTab(tab.dataset.tab);
         });
-      });
+      }
+    }
+
+    selectFarmTab(tabName) {
+      this.farmActiveTab = tabName;
+      if (tabName !== "overview") this.farmOverview?.stop();
+      for (const tab of document.querySelectorAll(".farm-tab")) {
+        tab.classList.toggle("active", tab.dataset.tab === tabName);
+      }
+      for (const panel of document.querySelectorAll(".farm-tab-content")) {
+        panel.classList.toggle("hidden", panel.dataset.tab !== tabName);
+      }
+      document.querySelector(".farm-content").scrollTop = 0;
+      if (tabName === "breeding") {
+        const slots = document.getElementById("farm-breeding-slots");
+        if (slots) delete slots.dataset.rendered;
+      }
+      this.updateFarmDisplay();
     }
 
     getClickBreakdown(now = this.getProductionQueryTime()) {
@@ -6872,6 +6879,7 @@
     }
 
     openPanel(type) {
+      this.farmOverview?.stop();
       if (panelHints[type]) this.clearPanelHint(type);
       clearTimeout(this.panelCloseTimer);
       // Önce tüm panelleri gizle
@@ -6909,12 +6917,13 @@
           this.setupRecipeBook();
         } else if (type === "farm") {
           this.updateFarmCareDisplay();
-          this.updateFarmDisplay();
+          this.selectFarmTab("overview");
         }
       }
     }
 
     closePanel() {
+      this.farmOverview?.stop();
       if (this.footerContainer.classList.contains("visible")) this.sounds.play("close");
       // Tüm panelleri gizle
       document.querySelectorAll(".footer-panel").forEach((panel) => {
