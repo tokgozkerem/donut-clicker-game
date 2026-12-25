@@ -88,6 +88,7 @@
       return;
     }
 
+    let chimney;
     const center = -9, left = center - width, right = center + width;
     const floor = type === "chicken" ? -8 : -2;
     const eave = floor - height - (level > 0 ? 4 : 0);
@@ -125,6 +126,16 @@
     if (level < 2) pane(right + 4, eave + 7);
     for (const post of [left + 1, right - 3]) {
       rect(post, eave, 3, floor - eave - 2, cream);
+    }
+
+    if (type === "chicken" || type === "sheep" || type === "pigs") {
+      const top = peak - 7;
+      rect(-3, top, 8, 15, ink);
+      rect(-2, top + 1, 6, 12, "#ac5946");
+      for (let row = 1; row < 12; row += 4) rect(-2, top + row, 6, 1, "#e29c6d");
+      rect(-4, top - 2, 10, 4, ink);
+      rect(-3, top - 1, 8, 2, cream);
+      chimney = {x:x+1, y:y+top-2};
     }
 
     // Stepped gables, staggered tiles and continuous ridge cap.
@@ -234,6 +245,7 @@
     } else {
       if (type !== "bees" || !level) hay(type === "bees" ? -26 : right + 9, -10);
     }
+    return chimney;
   }
 
   // Draw above the weather layer so the same signals read in rain and at night.

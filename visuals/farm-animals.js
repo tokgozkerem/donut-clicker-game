@@ -171,6 +171,28 @@ window.FarmAnimals = (() => {
     return canvas;
   }
 
+  function sleepingFrame(type) {
+    const { body } = animals[type];
+    const x = 16 - Math.floor(Math.max(...body.map(row => row.length)) / 2);
+    return sprite(32, ctx => {
+      ctx.fillStyle = "#39243a55";
+      ctx.fillRect(4,29,24,3);
+      const y = 31 - body.length;
+      pixels(ctx, body, x, y);
+      if (type === "bees") pixels(ctx, wings[2], x + 3, y + 1);
+      const [eyes, top, fill] = {
+        chicken: [[16],7,"w"], cow: [[16,26],9,"d"], sheep: [[17,25],10,"d"],
+        bees: [[16],6,"y"], pigs: [[17,26],8,"p"]
+      }[type];
+      for (const eye of eyes) {
+        const color = colors[fill];
+        ctx.fillStyle = color;
+        ctx.fillRect(x+eye,y+top,3,3);
+        pixels(ctx, ["k..k",".kk."], x+eye-1,y+top+1);
+      }
+    });
+  }
+
   function frame(type, step) {
     const { body, feet } = animals[type];
     const x = 16 - Math.floor(Math.max(...body.map(row => row.length)) / 2);
@@ -213,7 +235,7 @@ window.FarmAnimals = (() => {
         ], 0, 0);
         pixels(ctx, icon, 9 - Math.ceil(Math.max(...icon.map(row => row.length)) / 2), 7 - Math.floor(icon.length / 2));
       });
-      sprites.set(type, { frames: [0, 1, 2].map(step => frame(type, step)), bubble });
+      sprites.set(type, { sleeping: sleepingFrame(type), frames: [0, 1, 2].map(step => frame(type, step)), bubble });
     }
     return sprites.get(type);
   }
@@ -227,6 +249,20 @@ window.FarmAnimals = (() => {
       ctx.scale(facing, 1);
       ctx.drawImage(get(type).frames[step], -16, -32);
       ctx.restore();
+    },
+    sleep(ctx, type, x, y, facing, motion, showDream) {
+      ctx.save();
+      ctx.translate(x,y);
+      ctx.scale(facing,1);
+      ctx.drawImage(get(type).sleeping,-16,-32);
+      ctx.restore();
+      if (!showDream) return;
+      for (let i=0; i<3; i++) {
+        const t = (motion * 0.38 + i / 3) % 1;
+        const left = x + facing * (9 + Math.round(9*t)) - 2;
+        const top = y - 25 - Math.round(16*t);
+        pixels(ctx, ["uuuuu","...u.","..u..",".u...","uuuuu"],left,top);
+      }
     },
     bubble(ctx, type, x, y) {
       ctx.drawImage(get(type).bubble, Math.round(x) - 9, Math.round(y) - 9);

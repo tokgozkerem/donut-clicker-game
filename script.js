@@ -1,6 +1,8 @@
 (function () {
   const habitatCosts = [3, 6];
   const discoveryTarget = 40;
+  const merchantInterval = 30 * 60;
+  const merchantCapacity = 3 * merchantInterval;
   const numberSuffixes = [
     [1e48, "quindecillion"],
     [1e45, "quattuordecillion"],
@@ -2567,6 +2569,8 @@
     createDefaultFarmState() {
       return {
         farmVersion: 1,
+        // Start partway through the first interval for a two-minute introduction.
+        merchantSeconds: merchantInterval - 120,
         decor: FarmDecor.defaults(),
         habitats: Object.fromEntries(Object.keys(this.farmAnimalDefs).map(type =>
           [type, { level: 0, produced: 0, paused: false }]
@@ -2859,6 +2863,9 @@
       }
 
       const fs = this.farmState;
+      // Visits use real time, including offline time, only while a Farm is owned.
+      // Stop at three visits so a long absence never creates a backlog of clicks.
+      fs.merchantSeconds = Math.min(merchantCapacity, fs.merchantSeconds + wallSeconds);
       this.restoreFarmCareCycles();
       const producingSeconds = {};
 
@@ -4299,6 +4306,34 @@
         <span class="farm-mastery-xp-text" style="font-size:0.52rem;color:rgba(255,234,182,0.4);">${level >= 20 ? "MAX" : this.formatNumber(xp) + "/" + this.formatNumber(nextXp)}</span>`);
     }
 
+    merchantStatus() {
+      const bank = this.farmState.merchantSeconds;
+      const ready = Math.floor(bank / merchantInterval);
+      return {
+        ready,
+        seconds: bank === merchantCapacity ? 0 : Math.ceil((ready + 1) * merchantInterval - bank),
+      };
+    }
+
+    claimMerchant(choice) {
+      if (choice !== "crate" && choice !== "xp") return false;
+      if (!this._saveReady || this.saveWritesBlocked || !this.canWriteSave()) return false;
+      this.settleBeforeMutation();
+      const fs = this.farmState;
+      if (this.getFarmCount() < 1 || fs.merchantSeconds < merchantInterval) return false;
+      if (choice === "xp" && fs.mastery.level >= 20) return false;
+      fs.merchantSeconds -= merchantInterval;
+      if (choice === "crate") {
+        // Open the parcel now. Unopened inventory crates reset on prestige.
+        this.grantCrateContents("wooden");
+      } else {
+        this.gainMasteryXP(25);
+        this.updateFarmDisplay();
+        this.requestSave();
+      }
+      return true;
+    }
+
     // --- Crate System ---
     rollFarmCrate() {
       // Keep base tier probabilities; Keen Eye is a relative, once-per-Farm bonus.
@@ -4324,27 +4359,31 @@
       const idx = fs.crates.findIndex((c) => c.id === crateId);
       if (idx === -1) return;
       const crate = fs.crates.splice(idx, 1)[0];
+      this.grantCrateContents(crate.tier);
+    }
 
+    grantCrateContents(tier) {
+      const fs = this.farmState;
       let donutReward = 0;
       const cps = this.totalPerSecond;
-      if (crate.tier === "wooden") {
+      if (tier === "wooden") {
         donutReward = Math.floor(cps * 60);
         this.addRandomGoods(1, 3);
         this.gainMasteryXP(10);
-      } else if (crate.tier === "silver") {
+      } else if (tier === "silver") {
         donutReward = Math.floor(cps * 300);
         this.addRandomGoods(3, 6);
         if (this.timeRandom() < 0.2)
           this.applyFarmBuff(this.generateBuffReward(fs.mastery.level));
         this.gainMasteryXP(25);
-      } else if (crate.tier === "gold") {
+      } else if (tier === "gold") {
         donutReward = Math.floor(cps * 900);
         this.addRandomGoods(5, 10);
         if (this.timeRandom() < 0.5) {
           this.awardPassport();
         }
         this.gainMasteryXP(60);
-      } else if (crate.tier === "epic") {
+      } else if (tier === "epic") {
         donutReward = Math.floor(cps * 1800);
         this.addRandomGoods(5, 10);
         this.gainMasteryXP(150);
@@ -7245,8 +7284,8 @@
         ore.trend = 0;
       });
       this.orePurchaseLimit = 10;
-      const { mastery, habitats, companion, decor } = this.farmState;
-      this.farmState = { ...this.createDefaultFarmState(), mastery, habitats, companion, decor };
+      const { mastery, habitats, companion, decor, merchantSeconds } = this.farmState;
+      this.farmState = { ...this.createDefaultFarmState(), mastery, habitats, companion, decor, merchantSeconds };
       this.updateFarmCareDisplay();
       this.farmNextAnimalId = 1;
       this._breedSelection = {};
@@ -9356,6 +9395,7 @@
             count(v.progress)));
       const farmState = (v) =>
         fields(v, {
+          merchantSeconds: s => count(s) && s <= merchantCapacity,
           decor: d => FarmDecor.valid(d, v),
           habitats: h => object(h) &&
             Object.keys(h).every(type => Object.hasOwn(this.farmAnimalDefs, type)) &&

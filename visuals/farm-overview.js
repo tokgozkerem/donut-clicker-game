@@ -20,6 +20,7 @@ class FarmOverview {
     this.actors = [];
     this.frame = this.frame.bind(this);
     this.decor = new FarmDecor(this);
+    this.merchant = new FarmMerchant(this);
     this.pages.querySelectorAll("button").forEach((button, i) => {
       button.onclick = () => {
         this.page += i ? 1 : -1;
@@ -137,6 +138,7 @@ class FarmOverview {
 
   stop() {
     this.decor.close();
+    this.merchant.stop();
     cancelAnimationFrame(this.animation);
     this.animation = null;
     this.nextFrame = 0;
@@ -147,6 +149,7 @@ class FarmOverview {
   }
 
   update() {
+    this.merchant.update();
     const { animals } = this.game.farmState;
     this.levels = this.plots.map(plot => this.updateBuilding(plot));
     const count = Math.ceil(animals.length / 12);
@@ -182,6 +185,7 @@ class FarmOverview {
   }
 
   select(actor, building = null) {
+    this.merchant.close();
     this.building = building;
     for (const plot of this.plots)
       plot.button.setAttribute("aria-expanded", String(plot === building));
@@ -243,14 +247,14 @@ class FarmOverview {
     const seconds = (now - this.start) / 1000;
     const motion = this.reduced.matches ? 0 : seconds;
     const ctx = this.ctx;
-    this.drawSky(seconds, motion);
-
+    const night = this.drawSky(seconds, motion);
 
     if (this.decor.active) {
       this.decor.drawSelection(ctx);
       return;
     }
 
+    this.merchant.draw(ctx, now, night);
     for (const plot of this.plots) FarmHabitats.indicators(ctx, plot.x, 120, plot.signals);
 
     // Independent walking lanes leave space for product bubbles and touch targets.
@@ -260,16 +264,26 @@ class FarmOverview {
       const row = Math.floor(i / perRow);
       const columns = Math.min(perRow, this.actors.length - row * perRow);
       const width = 412 / columns;
-      const phase = motion * (0.32 + (i % 3) * 0.06) + i * 2.4;
+      // Rest only pauses the visual walk cycle. Production and selection stay live.
+      const asleep = night > 0.7 && (motion + i * 13) % 40 < 22;
+      const elapsed = Math.min(0.15, motion - (actor.lastMotion ?? motion));
+      actor.lastMotion = motion;
+      actor.walkTime = (actor.walkTime ?? 0) + (asleep || elapsed < 0 ? 0 : elapsed);
+      const phase = (this.reduced.matches ? 0 : actor.walkTime) * (0.32 + (i % 3) * 0.06) + i * 2.4;
       const x = Math.round(34 + (i % perRow + 0.5) * width + Math.sin(phase) * Math.min(74, width * 0.29));
       const lane = rows === 3 ? 150 + row * 46 : rows === 2 ? 176 + row * 57 : 194;
-      const y = Math.round(lane + (rows === 3 ? 1 : 6) * Math.sin(phase * 1.7 + i));
+      const cartDistance = Math.abs(x - this.merchant.cartX);
+      const clearance = Math.max(0, Math.min(1, (100 - cartDistance) / 45));
+      const passingLane = rows === 3 ? 147 + row * 30 : 203;
+      const y = Math.round(lane + (rows === 3 ? 1 : 6) * Math.sin(phase * 1.7 + i)
+        - clearance * Math.max(0, lane - passingLane));
       const facing = Math.cos(phase) < 0 ? -1 : 1;
       const walking = Math.abs(Math.cos(phase)) > 0.18;
       const { button, animal } = actor;
       button.style.left = (x / 4.8) + "%";
       button.style.top = ((y - 12) / 2.7) + "%";
-      FarmAnimals.draw(ctx, animal.type, x, y, facing, walking ? motion * 9 : 0);
+      if (asleep) FarmAnimals.sleep(ctx, animal.type, x, y, facing, motion, actor.until <= now);
+      else FarmAnimals.draw(ctx, animal.type, x, y, facing, walking ? motion * 9 : 0);
       if (actor.until > now) {
         // In a packed pasture the top lane sits right below the tappable stalls.
         const beside = rows === 3 && row === 0;
@@ -277,6 +291,22 @@ class FarmOverview {
           y - (beside ? 16 : 36) + Math.sin(motion * 5));
       }
     });
+  }
+
+  // Cache three tree poses. Lights and chimney anchors are identical across poses.
+  paintLandscape(frame, design, wind) {
+    const backdrop = frame.getContext("2d");
+    const lights = this.lights.getContext("2d");
+    lights.clearRect(0, 0, 480, 270);
+    const preview = this.decor.active && this.decor.panel === "house";
+    this.chimneys = [];
+    FarmLandscape.draw(backdrop, design, wind);
+    this.plots.forEach(({ type, x }, i) => {
+      const level = preview ? Math.max(this.levels[i], 0) : this.levels[i];
+      const chimney = FarmHabitats.draw(backdrop, type, x, 120, level, lights, design.houses[i]);
+      if (chimney) this.chimneys.push(chimney);
+    });
+    this.decor.draw(backdrop, lights, wind);
   }
 
   drawSky(seconds, motion) {
@@ -297,16 +327,30 @@ class FarmOverview {
 
     const key = this.levels.join(",") + ":" + this.decor.revision;
     if (key !== this.backgroundKey) {
-      const backdrop = this.landscape.getContext("2d");
-      const lights = this.lights.getContext("2d");
-      lights.clearRect(0, 0, 480, 270);
-      FarmLandscape.draw(backdrop, design);
-      this.plots.forEach(({ type, x }, i) =>
-        FarmHabitats.draw(backdrop, type, x, 120, this.decor.active && this.decor.panel === "house" ? Math.max(this.levels[i], 0) : this.levels[i], lights, design.houses[i]));
-      this.decor.draw(backdrop, lights);
       this.backgroundKey = key;
+      this.windFrames = new Map();
+      this.paintLandscape(this.landscape, design, 0);
     }
-    ctx.drawImage(this.landscape, 0, 0);
+    const wind = this.decor.active ? 0 : Math.round(Math.sin(motion * 1.8) * 0.8 + Math.sin(motion * 3.2) * 0.2);
+    if (wind && !this.windFrames.has(wind)) {
+      const frame = this.landscape.cloneNode();
+      this.paintLandscape(frame, design, wind);
+      this.windFrames.set(wind, frame);
+    }
+    ctx.drawImage(this.windFrames.get(wind) || this.landscape, 0, 0);
+    if (!this.decor.active) {
+      for (const {x,y} of this.chimneys) {
+        for (let i=0; i<5; i++) {
+          const t = (motion * 0.24 + i / 5 + x / 440) % 1;
+          const size = 2 + Math.floor(t * 7);
+          const left = Math.round(x - size / 2 + t * (rain ? 22 : 12) + Math.sin(t*7 + motion) * t * 4);
+          const top = y - Math.round(t * 34) - 2;
+          ctx.fillStyle = "rgba(255,246,228," + (1-t) * 0.72 + ")";
+          ctx.fillRect(left, top, size, size - 1);
+          ctx.fillRect(left+1, top-1, size-2, 1);
+        }
+      }
+    }
     ctx.fillStyle = "rgba(255,118,54," + (0.36 * (1 - Math.abs(light)) ** 4) + ")";
     ctx.fillRect(0, 0, 480, 270);
     ctx.fillStyle = "rgba(17,21,80," + night * 0.59 + ")";
@@ -338,6 +382,12 @@ class FarmOverview {
       ctx.fillRect(left + 8, top + 3, 37, 5);
       ctx.fillRect(left + 16, top, 19, 4);
     }
+    if (!this.decor.active) {
+      const afterRain = weather === 3 && design.season !== 3;
+      const fade = Math.min(1, (seconds % 75) / 3, (75 - seconds % 75) / 5);
+      FarmWildlife.sky(ctx, motion, night, afterRain ? fade : 0);
+      FarmWildlife.ground(ctx, motion, night, design, rain);
+    }
     if (snow || design.season === 2 && !rain) {
       ctx.fillStyle = snow ? "#ffffffdb" : "#c95522cb";
       for (let i = 0; i < (snow ? 78 : 12); i++) {
@@ -355,5 +405,6 @@ class FarmOverview {
         ctx.fillRect((i * 113 + 480 - (drop >> 2)) % 480, drop, 1, 5);
       }
     }
+    return night;
   }
 }

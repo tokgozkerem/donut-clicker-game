@@ -348,7 +348,7 @@ class FarmDecor {
     ctx.restore();
   }
 
-  draw(ctx, lights) {
+  draw(ctx, lights, wind = 0) {
     const items = this.data.items.slice();
     // Keep scenery cached during a drag. The moving sprite is drawn over it.
     if (this.dragging && this.item) items.splice(this.selected, 1);
@@ -358,7 +358,14 @@ class FarmDecor {
       ctx.beginPath();
       ctx.ellipse(p.x,p.y-2,w*0.45,3,0,0,Math.PI*2);
       ctx.fill();
-      this.sprite(ctx,p,h);
+      if (wind && p.id >= 4 && p.id <= 7) {
+        ctx.save();
+        ctx.translate(p.x,p.y);
+        ctx.rotate(wind * 0.035);
+        ctx.translate(-p.x,-p.y);
+        this.sprite(ctx,p,h);
+        ctx.restore();
+      } else this.sprite(ctx,p,h);
       if (p.id === 3 || p.id === 15) {
         const y = Math.round(p.y - h * (p.id === 3 ? 0.72 : 0.25));
         const glow = lights.createRadialGradient(p.x,y,0,p.x,y,h*0.74);

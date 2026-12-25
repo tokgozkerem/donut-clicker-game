@@ -1,6 +1,6 @@
 // Static 480 × 270 backdrop. Keep scenery identical across habitat redraws.
 window.FarmLandscape = {
-  draw(ctx, { season, rail, path }) {
+  draw(ctx, { season, rail, path }, wind = 0) {
     const palettes = [
       {},
       { "#65c5ef":"#34b6ed", "#a9d867":"#8dcc4d", "#b3dc66":"#a1d653", "#99d063":"#77bf46",
@@ -161,7 +161,8 @@ window.FarmLandscape = {
       box("#b96e3e", x - 4, y - 34, 5, 33);
       box("#90553b", x - 2, y - 12, 2, 10);
       for (const [dx, dy] of [[-11, -32], [10, -31], [0, -50]]) {
-        const cx = x + dx, cy = y + dy;
+        const sway = wind * (dy === -50 ? 3 : 1);
+        const cx = x + dx + sway, cy = y + dy + (dy === -50 ? 0 : Math.sign(dx) * wind);
         oval("#276555", cx, cy, 19, 16);
         oval("#398848", cx, cy - 3, 18, 14);
         oval("#65af3f", cx - 2, cy - 7, 15, 10);

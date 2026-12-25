@@ -7984,3 +7984,91 @@ body:has(#farm-panel:not(.hidden)) .quest-notification {
   #farm-overview .pasture-footer { gap: 5px; padding: 4px; }
   #farm-overview .pasture-footer button { padding: 6px; }
 }
+
+/* The portrait stays available between visits, including with reduced motion. */
+#merchant-button { display: none; }
+#farm-panel:has(#farm-overview:not(.hidden):not(.decorating)) .farm-header-icon { display: none; }
+#farm-panel:has(#farm-overview:not(.hidden):not(.decorating)) #merchant-button {
+  display: grid;
+  place-items: center;
+  position: relative;
+  width: 48px;
+  height: 50px;
+  padding: 0 0 8px;
+  background: #472843;
+  border: 1px solid #977197;
+  border-radius: 10px;
+  cursor: pointer;
+  flex: none;
+}
+#merchant-button canvas { width: 39px; }
+#merchant-button span {
+  position: absolute;
+  bottom: -1px;
+  font: bold 10px/14px system-ui;
+  color: #ffe4a8;
+  background: #291a2b;
+  border-radius: 5px;
+  padding: 0 4px;
+}
+#farm-panel #merchant-button.arrived span { background: #ffce80; color: #442039; }
+#merchant-wagon {
+  position: absolute;
+  width: 14.5833%;
+  height: 18.5185%;
+  background: transparent;
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+}
+#farm-overview.decorating #merchant-wagon { display: none; }
+#merchant-card {
+  text-align: left;
+  border: 1px solid #93628c;
+  border-radius: 10px;
+  background: linear-gradient(115deg,#512c48,#342038);
+  padding: 6px 10px;
+}
+.merchant-head, .merchant-offers, .merchant-offers button {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.merchant-head canvas { width: 44px; }
+.merchant-head strong { font-size: 15px; }
+#merchant-close {
+  margin-left: auto;
+  border: 1px solid #93628c;
+  border-radius: 8px;
+  background: #392135;
+  color: #ffe4a8;
+  font-size: 19px;
+  width: 32px;
+  height: 32px;
+  cursor: pointer;
+}
+.merchant-offers { margin: 4px 0; align-items: stretch; }
+.merchant-offers button {
+  justify-content: center;
+  background: #ffda92;
+  border: 1px solid #ffd77a;
+  color: #472038;
+  border-radius: 7px;
+  padding: 5px;
+  font: inherit;
+  flex: 1;
+  cursor: pointer;
+}
+.merchant-offers [data-reward=crate] { flex: 1.6; }
+.merchant-offers button:enabled:hover { background: #ffedc5; }
+.merchant-offers button:disabled { background: #563a50; color: #ddc4d6; border-color: #835975; cursor: default; }
+.merchant-offers small { display: block; }
+.merchant-offers canvas { width: 32px; height: auto; }
+#merchant-note { font-size: 11px; text-align: center; color: #fae3ed; }
+@media (max-width:480px) {
+  #farm-panel:has(#farm-overview:not(.hidden):not(.decorating)) #merchant-button { width: 39px; height: 42px; }
+  #merchant-button canvas { width: 32px; }
+  #merchant-card { padding: 5px; }
+  .merchant-offers { gap: 4px; }
+  .merchant-offers canvas { width: 22px; }
+}
