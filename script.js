@@ -4495,33 +4495,40 @@
       return count;
     }
 
+    habitatStatus(type) {
+      const fs = this.farmState, def = this.farmAnimalDefs[type];
+      const { level, produced } = fs.habitats[type];
+      const locked = this.getFarmCount() < def.unlockFC;
+      const owned = fs.animals.filter(a => a.type === type).length;
+      const free = this.network.available(def.good);
+      const cost = habitatCosts[level];
+      const action = ["upgrade", "stall", "discover", "lead"][level];
+      const ready = level === 3 ? fs.companion !== type :
+        !locked && owned > 0 && (level === 2 ? produced >= discoveryTarget : free >= cost);
+      return { level, locked, owned, free, cost, action, ready };
+    }
+
     habitatAction(type, action) {
       this.settleBeforeMutation();
       if (!Object.hasOwn(this.farmAnimalDefs, type)) return false;
       const fs = this.farmState, h = fs.habitats[type], def = this.farmAnimalDefs[type];
+      const status = this.habitatStatus(type);
+      if (action !== "pause" && (status.action !== action || !status.ready)) return false;
       if (action === "lead") {
-        if (h.level !== 3 || fs.companion === type) return false;
         fs.companion = type;
       } else if (action === "pause") {
         if (h.level < 2 || this.network.manages(def.good)) return false;
         h.paused = !h.paused;
+      } else if (action === "discover") {
+        h.level = 3;
+        fs.companion ??= type;
+        this.showFarmNotification(def.companion + " joined! +2% permanent CpS.");
       } else {
-        if (this.getFarmCount() < def.unlockFC || !fs.animals.some(a => a.type === type)) return false;
-        if (action === "discover") {
-          if (h.level !== 2 || h.produced < discoveryTarget) return false;
-          h.level = 3;
-          fs.companion ??= type;
-          this.showFarmNotification(def.companion + " joined! +2% permanent CpS.");
-        } else {
-          const cost = habitatCosts[h.level];
-          if (!cost || action !== (h.level === 0 ? "upgrade" : "stall") ||
-              this.network.available(def.good) < cost) return false;
-          fs.storage[def.good] -= cost;
-          h.level++;
-          this.showFarmNotification(def.name + (h.level === 1
-            ? " habitat upgraded! +25% output."
-            : " stall open! Produce " + discoveryTarget + " more to discover a companion."));
-        }
+        fs.storage[def.good] -= status.cost;
+        h.level++;
+        this.showFarmNotification(def.name + (h.level === 1
+          ? " habitat upgraded! +25% output."
+          : " stall open! Produce " + discoveryTarget + " more to discover a companion."));
       }
       this.invalidateProductionSnapshot();
       this.updateDisplay(true);
@@ -4569,56 +4576,56 @@
         : lead ? lead.companion + " leads · ×1.5 " + lead.good + " output. Only one leader at a time."
         : "Upgrade a habitat, open a stall, then produce " + discoveryTarget + " more goods to find a rare companion.");
       for (const panel of grid.querySelectorAll("[data-habitat]")) {
-        const type = panel.dataset.habitat, def = this.farmAnimalDefs[type], h = fs.habitats[type];
-        const managed = this.network.manages(def.good);
-        const toggle = panel.querySelector("[data-stall]");
-        toggle.hidden = h.level < 2;
-        if (!toggle.hidden) {
-          toggle.disabled = managed;
-          toggle.setAttribute("aria-pressed", String(!managed && !h.paused));
-          setTextIfChanged(toggle, managed ? "Dispatch controls sales" : h.paused ? "Resume auto-sale"
-            : this.canAutoCollect() ? "Auto-sale at 80% · Pause" : "Auto-sale at full · Pause");
-        }
-        const button = panel.querySelector("[data-action]");
-        const meter = panel.querySelector("progress");
-        const label = panel.querySelector("strong");
-        const detail = panel.querySelector("small");
-        const action = ["upgrade", "stall", "discover", "lead"][h.level];
-        button.dataset.action = action;
-        panel.dataset.level = h.level;
-        meter.hidden = h.level === 3;
-        let title, hint, text, ready;
-        if (h.level < 2) {
-          const cost = habitatCosts[h.level], free = this.network.available(def.good);
-          title = h.level === 0 ? "Habitat · +25% output" : "Market stall · auto-sell surplus";
-          hint = free + " " + def.good + " available" +
-            (this.network.reserved(def.good) ? " · reserved stock protected" : "");
-          text = "Spend " + cost + " " + def.good;
-          meter.max = cost;
-          meter.value = Math.min(free, cost);
-          ready = free >= cost;
-        } else if (h.level === 2) {
-          title = "Rare companion · +2% CpS";
-          hint = Math.floor(h.produced) + "/" + discoveryTarget + " " + def.good + " produced";
-          text = "Discover";
-          meter.max = discoveryTarget;
-          meter.value = h.produced;
-          ready = h.produced >= discoveryTarget;
-        } else {
-          title = def.companion;
-          ready = fs.companion !== type;
-          hint = "+2% permanent CpS · " + (ready ? "Lead for ×1.5 output" : "×1.5 output active");
-          text = ready ? "Make leader" : "Leading";
-        }
-        setTextIfChanged(label, title);
-        setTextIfChanged(detail, hint);
-        GameText.attr(meter, "aria-label", def.name + " " + title);
-        setTextIfChanged(button, text);
-        button.disabled = !ready;
+        const type = panel.dataset.habitat;
+        this.updateHabitatPanel(panel, type, this.habitatStatus(type));
       }
     }
 
-    // --- Display Updates ---
+    updateHabitatPanel(panel, type, status) {
+      const fs = this.farmState, def = this.farmAnimalDefs[type], h = fs.habitats[type];
+      const { action, cost, free, ready } = status;
+      const managed = this.network.manages(def.good);
+      const toggle = panel.querySelector("[data-stall]");
+      toggle.hidden = h.level < 2;
+      if (!toggle.hidden) {
+        toggle.disabled = managed;
+        toggle.setAttribute("aria-pressed", String(!managed && !h.paused));
+        setTextIfChanged(toggle, managed ? "Dispatch controls sales" : h.paused ? "Resume auto-sale"
+          : this.canAutoCollect() ? "Auto-sale at 80% · Pause" : "Auto-sale at full · Pause");
+      }
+      const button = panel.querySelector("[data-action]");
+      const meter = panel.querySelector("progress");
+      const label = panel.querySelector("strong");
+      const detail = panel.querySelector("small");
+      button.dataset.action = action;
+      panel.dataset.level = h.level;
+      meter.hidden = h.level === 3;
+      let title, hint, text;
+      if (h.level < 2) {
+        title = h.level === 0 ? "Habitat · +25% output" : "Market stall · auto-sell surplus";
+        hint = free + " " + def.good + " available" +
+          (this.network.reserved(def.good) ? " · reserved stock protected" : "");
+        text = "Spend " + cost + " " + def.good;
+        meter.max = cost;
+        meter.value = Math.min(free, cost);
+      } else if (h.level === 2) {
+        title = "Rare companion · +2% CpS";
+        hint = Math.floor(h.produced) + "/" + discoveryTarget + " " + def.good + " produced";
+        text = "Discover";
+        meter.max = discoveryTarget;
+        meter.value = h.produced;
+      } else {
+        title = def.companion;
+        hint = "+2% permanent CpS · " + (ready ? "Lead for ×1.5 output" : "×1.5 output active");
+        text = ready ? "Make leader" : "Leading";
+      }
+      setTextIfChanged(label, title);
+      setTextIfChanged(detail, hint);
+      GameText.attr(meter, "aria-label", def.name + " " + title);
+      setTextIfChanged(button, text);
+      button.disabled = !ready;
+    }
+
     isFarmPanelOpen() {
       if (!this.canPresent()) return false;
       const panel = document.getElementById("farm-panel");

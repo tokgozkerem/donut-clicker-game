@@ -104,7 +104,7 @@
     />
 
     <!-- CSS -->
-    <link rel="stylesheet" href="styles.css?v=pasture1" />
+    <link rel="stylesheet" href="styles.css?v=pasture2" />
     <link rel="stylesheet" href="production-panel.css?v=languages1" />
     <link rel="stylesheet" href="store-visibility.css?v=1.4.4" />
 
@@ -892,7 +892,7 @@
               decoding="async"
               fetchpriority="low"
             />
-            <span class="farm-section-title">Farm</span>
+            <div class="farm-section-title">Farm<span id="farm-sky"></span></div>
             <div class="farm-kpi-bar">
               <span class="farm-kpi" id="farm-kpi-output">0/min</span>
               <span class="farm-kpi" id="farm-kpi-storage">Storage: 0%</span>
@@ -1040,7 +1040,7 @@
             <div class="farm-tab-content" data-tab="overview" id="farm-overview">
               <div class="pasture">
                 <canvas width="480" height="270" id="farm-scene" aria-hidden="true"></canvas>
-                <span id="farm-sky"></span>
+                <div id="farm-buildings"></div>
                 <div id="farm-herd"></div>
               </div>
               <div class="pasture-footer">
@@ -1052,6 +1052,23 @@
                 <span id="pasture-hint"></span>
                 <button class="farm-btn" id="pasture-barn">Barn</button>
               </div>
+              <section id="building-detail" hidden>
+                <div class="building-summary">
+                  <canvas width="40" height="34" aria-hidden="true"></canvas>
+                  <div>
+                    <strong></strong>
+                    <div class="building-stock"></div>
+                  </div>
+                  <button class="farm-btn" data-manage>Manage</button>
+                  <button aria-label="Close" data-close>×</button>
+                </div>
+                <div class="farm-habitat">
+                  <div><strong></strong><small></small><progress></progress></div>
+                  <button class="farm-btn" data-action=""></button>
+                  <button class="farm-btn" data-stall></button>
+                  <button class="farm-btn" data-sell></button>
+                </div>
+              </section>
               <div id="pasture-detail" hidden>
                 <canvas width="40" height="34" aria-hidden="true"></canvas>
                 <div>
@@ -1801,10 +1818,10 @@
     <script defer src="production-panel.js?v=languages1"></script>
     <script defer src="mine-panel.js?v=languages1"></script>
     <script defer src="visuals/farm-landscape.js"></script>
-    <script defer src="visuals/farm-habitats.js"></script>
+    <script defer src="visuals/farm-habitats.js?v=pasture2"></script>
     <script defer src="visuals/farm-animals.js"></script>
-    <script defer src="visuals/farm-overview.js"></script>
-    <script defer src="script.js?v=pasture1"></script>
+    <script defer src="visuals/farm-overview.js?v=pasture2"></script>
+    <script defer src="script.js?v=pasture2"></script>
     <script defer src="visuals/renderer.js?v=f077ce11a1f1"></script>
     <script defer src="visuals/bakery.js?v=languages1"></script>
   </body>

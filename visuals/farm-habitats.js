@@ -219,5 +219,57 @@
     }
   }
 
-  window.FarmHabitats = { draw };
+  // Draw above the weather layer so the same signals read in rain and at night.
+  function indicators(ctx, x, y, { locked, ready, full }) {
+    if (!locked && !ready && !full) return;
+    const box = (dx, dy, w, h, color) => {
+      ctx.fillStyle = color;
+      ctx.fillRect(x + dx, y - 89 + dy, w, h);
+    };
+    if (locked) {
+      // Silver shackle and brass lock.
+      box(-6, -8, 12, 9, ink);
+      box(-4, -10, 8, 2, ink);
+      box(-4, -7, 8, 6, "#bed0da");
+      box(-3, -8, 6, 2, cream);
+      box(-2, -5, 4, 4, ink);
+      box(-9, -2, 18, 12, ink);
+      box(-7, 0, 14, 8, plank);
+      box(-7, 0, 14, 6, honey);
+      box(-7, 0, 14, 1, cream);
+      box(-2, 1, 4, 3, ink);
+      box(-1, 4, 2, 2, ink);
+      return;
+    }
+    if (ready) {
+      if (full) x -= 12;
+      for (let row = 0; row < 7; row++) {
+        const half = Math.min(11, 2 + 2 * row);
+        const top = -10 + 2 * row;
+        box(-half, top, half * 2, 2, ink);
+        if (row > 0 && row < 6) box(2 - half, top, half * 2 - 4, 2, cream);
+        if (row > 1 && row < 5) box(4 - half, top, half * 2 - 8, 2, "#80e34a");
+      }
+      box(-6, 2, 12, 8, ink);
+      box(-4, 0, 8, 8, cream);
+      box(-3, 0, 6, 7, moss);
+      box(-3, 0, 4, 6, "#80e34a");
+      if (full) x += 24;
+    }
+    if (full) {
+      // Rounded lid, gilt straps and a dark latch.
+      box(-11, -6, 22, 15, ink);
+      box(-9, -9, 18, 3, ink);
+      box(-9, -5, 18, 12, timber);
+      box(-7, -7, 14, 6, plank);
+      box(-6, -6, 12, 2, cream);
+      for (const strap of [-9, 6]) box(strap, -5, 3, 12, honey);
+      box(-10, -1, 20, 2, ink);
+      box(-4, -2, 8, 7, ink);
+      box(-3, -2, 6, 5, honey);
+      box(-1, -1, 2, 3, ink);
+    }
+  }
+
+  window.FarmHabitats = { draw, indicators };
 })();

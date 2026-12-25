@@ -33,18 +33,30 @@ const root = path.resolve(__dirname, "..");
     assert(await page.isVisible("#bakery-canvas"));
     const panel = page.locator("#farm-panel");
     const actors = page.locator("#farm-herd button");
+    const building = type => page.locator(`#farm-buildings button[data-building="${type}"]`);
+    const detail = page.locator("#building-detail");
+    const action = detail.locator("[data-action]");
+    const eggStall = page.locator('#farm-buildings button[data-market="chicken"]');
     async function capture(name) {
       if (process.env.FARM_SCREENSHOTS)
         await panel.screenshot({path: path.join(process.env.FARM_SCREENSHOTS, name + ".png")});
     }
     await page.evaluate(() => {
-      _game.items.farm.count = 40;
+      _game.items.farm.count = 1;
       _game.creditDonuts(1e10);
       _game.openPanel("farm");
     });
     await page.waitForSelector("#farm-scene");
     assert.equal(await actors.count(), 0);
     await capture("pasture-empty");
+    await building("pigs").press("Enter");
+    assert.match(await detail.innerText(), /\b40\b/);
+    assert(!await detail.locator("[data-manage]:enabled, [data-action]:enabled").count());
+    await capture("pasture-locked");
+    await page.evaluate(() => {
+      _game.items.farm.count = 40;
+      _game.openPanel("farm");
+    });
     await page.click("#pasture-barn");
     assert(await page.isVisible("#farm-animal-grid"));
     await page.evaluate(() => {
@@ -66,6 +78,10 @@ const root = path.resolve(__dirname, "..");
     });
     assert(await page.evaluate(() => _game.farmOverview.actors.every(a => a.until > performance.now())));
     await capture("pasture-day");
+    await building("bees").click();
+    assert(await detail.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
+    await capture("pasture-stall");
+    await detail.locator("[data-close]").click();
     await actors.nth(1).click();
     assert.equal(await page.textContent("#pasture-detail strong"), await page.evaluate(() => _game.farmState.animals[1].name));
     await capture("pasture-detail");
@@ -87,11 +103,62 @@ const root = path.resolve(__dirname, "..");
     });
     const basic = await coop();
     await page.evaluate(() => {
+      // A randomly rolled Generous trait could refund goods on the sale below.
+      _game.farmState.animals.find(a => a.type === "chicken").traits = [];
+      _game.network.pin("egg");
       _game.farmState.storage.egg = 3;
-      if (!_game.habitatAction("chicken", "upgrade")) throw Error("upgrade failed");
+      _game.updateFarmDisplay();
     });
+    await building("chicken").tap();
+    assert.equal(await building("chicken").getAttribute("data-ready"), "false");
+    assert(await action.isDisabled(), "One of three eggs is reserved");
+    await page.evaluate(() => {
+      _game.farmState.storage.egg = 4;
+      _game.updateFarmDisplay();
+    });
+    assert.equal(await building("chicken").getAttribute("data-ready"), "true");
+    await action.tap();
     await page.waitForFunction(() => _game.farmOverview.backgroundKey.startsWith("1,"));
     assert.notDeepEqual(await coop(), basic);
+    assert.equal(await page.evaluate(() => Math.floor(_game.farmState.storage.egg)), 1);
+    assert(!await eggStall.isVisible());
+    await page.evaluate(() => {
+      _game.farmState.storage.egg = _game.getEffectiveStorageCap("egg");
+      _game.updateFarmDisplay();
+    });
+    assert.equal(await building("chicken").getAttribute("data-full"), "true");
+    assert.equal(await building("chicken").getAttribute("data-ready"), "true");
+    await capture("pasture-building");
+    await action.tap();
+    assert.equal(await building("chicken").getAttribute("data-full"), "false");
+    assert.equal(await building("chicken").getAttribute("data-ready"), "false");
+    const beforeSale = await page.evaluate(() => {
+      const f = _game.farmState;
+      return { sold: f.stats.totalGoodsSold, surplus: _game.network.available("egg"), xp: f.mastery.xp };
+    });
+    await capture("pasture-sale");
+    await eggStall.tap();
+    const sale = await page.evaluate(() => {
+      const f = _game.farmState;
+      return { sold: f.stats.totalGoodsSold, kept: Math.floor(f.storage.egg), xp: f.mastery.xp };
+    });
+    assert.equal(sale.sold - beforeSale.sold, beforeSale.surplus);
+    assert.equal(sale.kept, 1, "Stall must keep the pinned Egg Glaze stock");
+    assert(sale.xp > beforeSale.xp, "Manual stall sales earn collection rewards");
+    assert.equal(await eggStall.getAttribute("aria-disabled"), "true");
+    assert.equal(await detail.locator("[data-sell]").isDisabled(), true);
+    await page.evaluate(() => _game.openPanel("farm"));
+    for (const [type, good] of Object.entries({chicken:"egg", cow:"milk", sheep:"wool", bees:"honey", pigs:"truffle"})) {
+      await building(type).tap();
+      const text = await detail.innerText();
+      assert.match(text, new RegExp(good, "i"), type);
+      assert.match(text, /\/min/, type);
+      assert(await panel.evaluate(el => el.scrollWidth <= el.clientWidth), type + " overflow");
+      await detail.locator("[data-manage]").press("Enter");
+      const block = page.locator(`.farm-type-block[data-type="${type}"]`);
+      assert(await block.evaluate(el => el.contains(document.activeElement)), type + " focus");
+      await page.click('.farm-tab[data-tab="overview"]');
+    }
     await page.emulateMedia({reducedMotion:"reduce"});
     await page.evaluate(() => {
       for (let i=0;i<8;i++) _game.buyAnimal("chicken");

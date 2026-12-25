@@ -10,6 +10,8 @@ class FarmOverview {
     this.herd = document.getElementById("farm-herd");
     this.sky = document.getElementById("farm-sky");
     this.detail = document.getElementById("pasture-detail");
+    this.buildingDetail = document.getElementById("building-detail");
+    this.plots = this.createBuildings();
     this.pages = document.getElementById("pasture-pages");
     this.hint = document.getElementById("pasture-hint");
     this.reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -34,27 +36,126 @@ class FarmOverview {
     };
   }
 
+  createBuildings() {
+    const layer = document.getElementById("farm-buildings");
+    const detail = this.buildingDetail;
+    detail.querySelector("[data-close]").onclick = () => {
+      this.building.button.focus({ preventScroll: true });
+      this.select(null);
+    };
+    detail.querySelector("[data-manage]").onclick = () => {
+      const type = this.building.type;
+      document.querySelector('.farm-tab[data-tab="barn"]').click();
+      const block = document.querySelector(`.farm-type-block[data-type="${type}"]`);
+      block.tabIndex = -1;
+      block.focus({ preventScroll: true });
+      block.scrollIntoView({ block: "start" });
+    };
+    detail.querySelector("[data-action]").onclick = event =>
+      this.game.habitatAction(this.building.type, event.currentTarget.dataset.action);
+    detail.querySelector("[data-stall]").onclick = () =>
+      this.game.habitatAction(this.building.type, "pause");
+    detail.querySelector("[data-sell]").onclick = () => this.sell(this.building);
+
+    return Object.entries(this.game.farmAnimalDefs).map(([type, def], i) => {
+      const x = 60 + i * 90;
+      const button = document.createElement("button");
+      const market = document.createElement("button");
+      const plot = { type, def, x, button, market };
+      button.dataset.building = type;
+      button.setAttribute("aria-controls", detail.id);
+      market.dataset.market = type;
+      for (const target of [button, market]) {
+        target.type = "button";
+        target.style.left = (x / 4.8) + "%";
+        layer.append(target);
+      }
+      button.onclick = () => this.select(null, this.building === plot ? null : plot);
+      market.onclick = () => this.sell(plot);
+      return plot;
+    });
+  }
+
+  sell(plot) {
+    const { level, locked, free } = this.game.habitatStatus(plot.type);
+    if (locked || level < 2) return;
+    if (free) this.game.sellGoods(plot.def.good, true);
+    else this.game.showFarmNotification("No surplus to sell");
+  }
+
+  updateBuilding(plot) {
+    const { type, def, button, market } = plot;
+    const game = this.game;
+    const status = game.habitatStatus(type);
+    const { level, owned, locked, free } = status;
+    const cap = game.getEffectiveStorageCap(def.good);
+    const stock = game.farmState.storage[def.good];
+    const full = stock >= cap;
+    const ready = level < 3 && status.ready;
+    plot.signals = { locked, ready, full };
+    if (button.dataset.ready !== String(ready)) button.dataset.ready = ready;
+    if (button.dataset.full !== String(full)) button.dataset.full = full;
+    const name = [def.name, locked ? "Need " + def.unlockFC + " farms" : def.good,
+      ready && (level === 2 ? "Discover" : "Upgrade"), full && "Storage full"].filter(Boolean).join(" · ");
+    GameText.attr(button, "aria-label", name);
+    GameText.attr(button, "title", name);
+    const hideMarket = locked || level < 2;
+    if (market.hidden !== hideMarket) market.hidden = hideMarket;
+    let quote;
+    if (!market.hidden) {
+      quote = free ? "Sell surplus · " + free + " " + def.good + " · " +
+        game.formatNumber(free * game.getSellPrice(def.good)) + " donuts" : "No surplus to sell";
+      GameText.attr(market, "aria-label", def.name + " · " + quote);
+      GameText.attr(market, "title", quote);
+      market.setAttribute("aria-disabled", String(!free));
+    }
+
+    if (this.building === plot) {
+      const detail = this.buildingDetail;
+      const manage = detail.querySelector("[data-manage]");
+      manage.hidden = manage.disabled = locked;
+      GameText.text(manage, owned ? "Manage" : "Barn");
+      GameText.text(detail.querySelector("strong"), def.name + (owned ? " ×" + owned : ""));
+      const info = locked ? "Need " + def.unlockFC + " farms · " + game.getFarmCount() + "/" + def.unlockFC :
+        Math.floor(stock) + "/" + cap + " " + def.good + " · " +
+        (game.farmRate(type) * 60).toFixed(1) + "/min" + (full ? " · Storage full" : "");
+      GameText.text(detail.querySelector(".building-stock"), info);
+      const panel = detail.querySelector(".farm-habitat");
+      panel.hidden = locked || !owned;
+      if (panel.hidden) panel.querySelector("[data-action]").disabled = true;
+      else {
+        game.updateHabitatPanel(panel, type, status);
+        const sell = panel.querySelector("[data-sell]");
+        sell.hidden = market.hidden;
+        sell.disabled = !free;
+        if (!sell.hidden) GameText.text(sell, quote);
+      }
+    }
+    return level || (owned ? 0 : -1);
+  }
+
   stop() {
     cancelAnimationFrame(this.animation);
     this.animation = null;
     this.nextFrame = 0;
     this.page = 0;
     this.selected = null;
+    this.building = null;
     this.actors = [];
   }
 
   update() {
-    const { animals, habitats } = this.game.farmState;
-    const types = Object.keys(this.game.farmAnimalDefs);
-    // Keep upgraded buildings after prestige, even before repopulation.
-    this.levels = types.map(type => habitats[type].level || (animals.some(a => a.type === type) ? 0 : -1));
+    const { animals } = this.game.farmState;
+    this.levels = this.plots.map(plot => this.updateBuilding(plot));
     const count = Math.ceil(animals.length / 12);
     this.page = Math.max(0, Math.min(this.page, count - 1));
     this.pages.hidden = count < 2;
     this.pages.firstElementChild.disabled = this.page === 0;
     this.pages.lastElementChild.disabled = this.page >= count - 1;
     if (count > 1) GameText.text(this.pages.querySelector("span"), (this.page + 1) + "/" + count);
-    GameText.text(this.hint, animals.length ? "Tap an animal for details" : "Buy your first animal in Barn");
+    GameText.text(this.hint, this.plots.some(plot => !plot.market.hidden)
+      ? "Tap a building to manage. Tap a stall to sell surplus."
+      : animals.length ? "Tap a building or animal for details" : "Buy your first animal in Barn");
     const visible = animals.slice(this.page * 12, this.page * 12 + 12);
     if (!this.animation || visible.length !== this.actors.length ||
         visible.some((animal, i) => this.actors[i].animal !== animal)) {
@@ -68,7 +169,7 @@ class FarmOverview {
         button.onclick = () => this.select(this.selected === actor ? null : actor);
         return actor;
       });
-      this.select(null);
+      if (!this.building) this.select(null);
     }
     for (const { animal, button } of this.actors) {
       const species = GameText.t(this.game.farmAnimalDefs[animal.type].name);
@@ -78,12 +179,22 @@ class FarmOverview {
     if (!this.animation) this.frame(performance.now());
   }
 
-  select(actor) {
+  select(actor, building = null) {
+    this.building = building;
+    for (const plot of this.plots)
+      plot.button.setAttribute("aria-expanded", String(plot === building));
+    this.buildingDetail.hidden = !building;
+    if (building) {
+      const ctx = this.buildingDetail.querySelector("canvas").getContext("2d");
+      ctx.clearRect(0, 0, 40, 34);
+      FarmAnimals.draw(ctx, building.type, 20, 30, 1, 0);
+      this.updateBuilding(building);
+    }
     this.selected = actor;
     for (const item of this.actors)
       item.button.setAttribute("aria-pressed", String(item === actor));
     this.detail.hidden = !actor;
-    this.hint.parentElement.hidden = !!actor;
+    this.hint.parentElement.hidden = !!actor || !!building;
     if (!actor) return;
     const ctx = this.detail.querySelector("canvas").getContext("2d");
     ctx.clearRect(0, 0, 40, 34);
@@ -131,25 +242,31 @@ class FarmOverview {
     const motion = this.reduced.matches ? 0 : seconds;
     const ctx = this.ctx;
     this.drawSky(seconds, motion);
+    for (const plot of this.plots) FarmHabitats.indicators(ctx, plot.x, 120, plot.signals);
 
     // Independent walking lanes leave space for product bubbles and touch targets.
     const rows = Math.ceil(this.actors.length / 4);
-    const perRow = Math.ceil(this.actors.length / rows);
+    const perRow = Math.ceil(this.actors.length / (rows || 1));
     this.actors.forEach((actor, i) => {
       const row = Math.floor(i / perRow);
       const columns = Math.min(perRow, this.actors.length - row * perRow);
       const width = 412 / columns;
       const phase = motion * (0.32 + (i % 3) * 0.06) + i * 2.4;
       const x = Math.round(34 + (i % perRow + 0.5) * width + Math.sin(phase) * Math.min(74, width * 0.29));
-      const y = Math.round(194 + (row - (rows - 1) / 2) * (rows === 2 ? 63 : 48) + (rows === 3 ? 1 : 6) * Math.sin(phase * 1.7 + i));
+      const lane = rows === 3 ? 150 + row * 46 : rows === 2 ? 176 + row * 57 : 194;
+      const y = Math.round(lane + (rows === 3 ? 1 : 6) * Math.sin(phase * 1.7 + i));
       const facing = Math.cos(phase) < 0 ? -1 : 1;
       const walking = Math.abs(Math.cos(phase)) > 0.18;
       const { button, animal } = actor;
       button.style.left = (x / 4.8) + "%";
       button.style.top = ((y - 12) / 2.7) + "%";
       FarmAnimals.draw(ctx, animal.type, x, y, facing, walking ? motion * 9 : 0);
-      if (actor.until > now)
-        FarmAnimals.bubble(ctx, animal.type, x, y - 36 + Math.sin(motion * 5));
+      if (actor.until > now) {
+        // In a packed pasture the top lane sits right below the tappable stalls.
+        const beside = rows === 3 && row === 0;
+        FarmAnimals.bubble(ctx, animal.type, x + (beside ? 24 : 0),
+          y - (beside ? 16 : 36) + Math.sin(motion * 5));
+      }
     });
   }
 
@@ -173,8 +290,8 @@ class FarmOverview {
       const lights = this.lights.getContext("2d");
       lights.clearRect(0, 0, 480, 270);
       FarmLandscape.draw(backdrop);
-      Object.keys(this.game.farmAnimalDefs).forEach((type, i) =>
-        FarmHabitats.draw(backdrop, type, 60 + i * 90, 120, this.levels[i], lights));
+      this.plots.forEach(({ type, x }, i) =>
+        FarmHabitats.draw(backdrop, type, x, 120, this.levels[i], lights));
       this.backgroundKey = key;
     }
     ctx.drawImage(this.landscape, 0, 0);

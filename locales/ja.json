@@ -1,4 +1,8 @@
 {
+  "Manage": "管理",
+  "No surplus to sell": "売却できる余剰なし",
+  "Tap a building to manage. Tap a stall to sell surplus.": "建物をタップして管理。売店をタップして余剰分を売却。",
+  "Tap a building or animal for details": "建物や動物をタップして詳細を表示",
   "Overview": "概要",
   "Tap an animal for details": "動物をタップして詳細を表示",
   "Buy your first animal in Barn": "畜舎で最初の動物を購入しよう",
