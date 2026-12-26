@@ -104,7 +104,7 @@
     />
 
     <!-- CSS -->
-    <link rel="stylesheet" href="styles.css?v=living1" />
+    <link rel="stylesheet" href="styles.css?v=decor4" />
     <link rel="stylesheet" href="production-panel.css?v=languages1" />
     <link rel="stylesheet" href="store-visibility.css?v=1.4.4" />
 
@@ -892,10 +892,6 @@
               decoding="async"
               fetchpriority="low"
             />
-            <button type="button" id="merchant-button" aria-controls="merchant-card" aria-expanded="false">
-              <canvas width="48" height="48" aria-hidden="true"></canvas>
-              <span></span>
-            </button>
             <div class="farm-section-title">Farm<span id="farm-sky"></span></div>
             <div class="farm-kpi-bar">
               <span class="farm-kpi" id="farm-kpi-output">0/min</span>
@@ -932,6 +928,12 @@
                     gives +2% permanent building CpS. Choose one leader for 50% more
                     output from its species. Companions take no barn space.
                     Habitat upgrades, discovery progress and companions survive prestige.</p>
+                </div>
+                <div class="farm-guide-section">
+                  <h4>Traveling merchant</h4>
+                  <p>Tap the wagon for one gift. Donut rewards ignore temporary boosts.</p>
+                  <ul id="merchant-odds"></ul>
+                  <p>If the Mine is locked, Mastery is maxed or no eligible storage has room, the affected gift pays 10 seconds of production instead.</p>
                 </div>
                 <div class="farm-guide-section">
                   <h4>Barn</h4>
@@ -1045,35 +1047,15 @@
               <div class="pasture">
                 <canvas width="480" height="270" id="farm-scene" aria-hidden="true"></canvas>
                 <div id="farm-buildings"></div>
-                <button id="merchant-wagon" hidden aria-label="Traveling merchant" tabindex="-1"></button>
+                <button id="merchant-wagon" hidden aria-label="Traveling merchant · Mystery gift" title="Traveling merchant · Mystery gift"></button>
                 <div id="farm-herd"></div>
                 <div id="garden-surface" hidden tabindex="0" aria-label="Garden editor"></div>
               </div>
               <div class="pasture-footer">
-                <div id="pasture-pages" hidden>
-                  <button type="button" aria-label="Previous pasture">‹</button>
-                  <span></span>
-                  <button type="button" aria-label="Next pasture">›</button>
-                </div>
                 <span id="pasture-hint"></span>
                 <button class="farm-btn" id="decorate-farm" aria-controls="garden-editor">Decorate</button>
                 <button class="farm-btn" id="pasture-barn">Barn</button>
               </div>
-              <section id="merchant-card" hidden>
-                <div class="merchant-head">
-                  <canvas width="64" height="64" aria-hidden="true"></canvas>
-                  <div><strong>Traveling merchant</strong><div id="merchant-status"></div></div>
-                  <button id="merchant-close" aria-label="Close">×</button>
-                </div>
-                <div class="merchant-offers">
-                  <button data-reward="crate">
-                    <canvas width="48" height="42" aria-hidden="true"></canvas>
-                    <span><b>Open wooden crate</b><small></small></span>
-                  </button>
-                  <button data-reward="xp"><b>+25 Mastery XP</b></button>
-                </div>
-                <div id="merchant-note" role="status"></div>
-              </section>
               <section id="garden-editor" hidden>
                 <div class="garden-tools">
                   <button data-panel="garden">Garden</button>
@@ -1083,6 +1065,7 @@
                   <button data-tool="redo" aria-label="Redo" title="Redo">↷</button>
                   <button data-tool="done">Done</button>
                 </div>
+                <div id="garden-balance"></div>
                 <div id="garden-options"></div>
                 <div class="garden-tools" id="garden-item">
                   <button data-tool="move">Move</button>
@@ -1090,7 +1073,7 @@
                   <button data-tool="larger" aria-label="Larger">+</button>
                   <button data-tool="flip">Flip</button>
                   <button data-tool="copy">Copy</button>
-                  <button data-tool="remove">Remove</button>
+                  <button data-tool="remove">Put away</button>
                 </div>
                 <div id="garden-tip" role="status"></div>
               </section>
@@ -1859,14 +1842,14 @@
     <script defer src="factory-panel.js?v=languages1"></script>
     <script defer src="production-panel.js?v=languages1"></script>
     <script defer src="mine-panel.js?v=languages1"></script>
-    <script defer src="visuals/farm-landscape.js?v=living1"></script>
-    <script defer src="visuals/farm-habitats.js?v=living1"></script>
-    <script defer src="visuals/farm-animals.js?v=living1"></script>
-    <script defer src="visuals/farm-decor.js?v=living1"></script>
+    <script defer src="visuals/farm-landscape.js?v=merchant2"></script>
+    <script defer src="visuals/farm-habitats.js?v=merchant2"></script>
+    <script defer src="visuals/farm-animals.js?v=merchant2"></script>
+    <script defer src="visuals/farm-decor.js?v=decor4"></script>
     <script defer src="visuals/farm-wildlife.js"></script>
-    <script defer src="visuals/farm-merchant.js"></script>
-    <script defer src="visuals/farm-overview.js?v=living1"></script>
-    <script defer src="script.js?v=living1"></script>
+    <script defer src="visuals/farm-merchant.js?v=merchant2"></script>
+    <script defer src="visuals/farm-overview.js?v=decor4"></script>
+    <script defer src="script.js?v=decor4"></script>
     <script defer src="visuals/renderer.js?v=f077ce11a1f1"></script>
     <script defer src="visuals/bakery.js?v=languages1"></script>
   </body>

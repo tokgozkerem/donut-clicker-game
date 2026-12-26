@@ -1,110 +1,51 @@
-// Passage is cosmetic. Offers remain available from the portrait after the cart leaves.
+// Only the passing wagon is interactive. The simulation owns the visit and boost.
 class FarmMerchant {
   constructor(view) {
     this.view = view;
-    this.game = view.game;
-    this.button = document.getElementById("merchant-button");
-    this.card = document.getElementById("merchant-card");
     this.wagon = document.getElementById("merchant-wagon");
-    this.note = document.getElementById("merchant-note");
-    this.status = document.getElementById("merchant-status");
-    this.crate = this.card.querySelector("[data-reward=crate]");
-    this.xp = this.card.querySelector("[data-reward=xp]");
-    this.button.onclick = () => this.card.hidden ? this.open() : this.close();
-    this.wagon.onclick = () => this.open();
-    document.getElementById("merchant-close").onclick = () => {
-      this.close();
-      this.button.focus({preventScroll:true});
+    this.wagon.onclick = () => {
+      if (view.game.claimMerchant()) this.wagon.hidden = true;
     };
-    for (const offer of [this.crate, this.xp]) {
-      offer.onclick = () => {
-        if (!this.game.claimMerchant(offer.dataset.reward)) return;
-        this.receipt = offer === this.xp ? "+25 Mastery XP" : "Wooden crate opened";
-        this.update();
-      };
-    }
     const atlas = new Image();
     atlas.onload = () => {
-      const paint = (canvas, x, y, w, h) => {
-        const ctx = canvas.getContext("2d");
-        ctx.imageSmoothingQuality = "high";
-        ctx.drawImage(atlas,x,y,w,h,0,0,canvas.width,canvas.height);
-      };
-      for (const parent of [this.button, this.card])
-        paint(parent.querySelector("canvas"),1094,119,400,400);
-      paint(this.crate.querySelector("canvas"),1115,595,380,328);
       this.sprite = document.createElement("canvas");
       this.sprite.width = 70;
       this.sprite.height = 50;
-      paint(this.sprite,12,197,1050,750);
+      const ctx = this.sprite.getContext("2d");
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(atlas, 12, 197, 1050, 750, 0, 0, 70, 50);
     };
     atlas.src = "img/farm-merchant.png";
   }
 
-  open() {
-    this.view.select(null);
-    this.card.hidden = false;
-    this.view.hint.parentElement.hidden = true;
-    this.button.setAttribute("aria-expanded","true");
-    this.update();
-    document.getElementById("merchant-close").focus({preventScroll:true});
-  }
-
-  close() {
-    this.receipt = "";
-    if (this.card.hidden) return;
-    this.card.hidden = true;
-    this.button.setAttribute("aria-expanded","false");
-    this.view.hint.parentElement.hidden = false;
-  }
-
-  stop() {
-    this.close();
-    // Keep the arrival time so reopening the panel does not replay the same visit.
-    this.wagon.hidden = true;
-  }
-
-  update() {
-    const {ready,seconds} = this.game.merchantStatus();
-    if (ready > (this.ready || 0)) {
-      this.arrival = performance.now();
-      this.receipt = "";
-    }
-    this.ready = ready;
-    const countdown = Math.floor(seconds/60) + ":" + String(seconds%60).padStart(2,"0");
-    const status = ready + "/3" + (seconds ? " · Next visit " + countdown : " · Ready");
-    const title = "Traveling merchant · " + status;
-    GameText.attr(this.button, "aria-label", title);
-    GameText.attr(this.button, "title", title);
-    GameText.text(this.button.querySelector("span"), ready ? "×" + ready : countdown);
-    this.button.classList.toggle("arrived", !!ready);
-    if (this.card.hidden) return;
-    const maxed = this.game.farmState.mastery.level >= 20;
-    this.crate.disabled = !ready;
-    this.xp.disabled = !ready || maxed;
-    GameText.text(this.xp.querySelector("b"),maxed ? "Mastery complete" : "+25 Mastery XP");
-    GameText.text(this.crate.querySelector("small"),
-      "60s CpS · 1–3 goods" + (maxed ? "" : " · 10 XP"));
-    GameText.text(this.status,status);
-    GameText.text(this.note,this.receipt || (ready ? "Choose one free gift per visit" :
-      "Visits stack offline every 30 minutes, up to three."));
-  }
-
-  draw(ctx, now, night) {
-    const t = (now - this.arrival) / 1000;
-    const visible = this.ready && this.sprite && t < 21 && !this.view.reduced.matches && this.card.hidden;
+  draw(ctx, motion, night) {
+    const t = this.view.game.merchantProgress();
     this.cartX = Infinity;
-    if (this.wagon.hidden !== !visible) this.wagon.hidden = !visible;
-    if (!visible) return;
-    // Roll in, wait at the gate for ten seconds, then continue east.
-    const x = Math.round(t < 5 ? -70 + 275 * (1 - (1-t/5)**2) :
-      t < 15 ? 205 : 205 + 280 * ((t-15)/6)**2);
+    const hidden = t === null || !this.sprite;
+    if (this.wagon.hidden !== hidden) this.wagon.hidden = hidden;
+    if (hidden) return;
+    // Pause at the gate. Reduced motion keeps the wagon there for the whole visit.
+    const x = this.view.reduced.matches ? 205 : Math.round(
+      t < 0.2 ? -70 + 275 * (1 - (1 - t * 5) ** 2) :
+      t < 0.8 ? 205 : 205 + 280 * ((t - 0.8) * 5) ** 2);
     this.cartX = x + 35;
     const y = 261 - 50 + Math.round(Math.sin(x/6));
     this.wagon.style.left = x / 4.8 + "%";
     this.wagon.style.top = y / 2.7 + "%";
     ctx.save();
     ctx.translate(x,y);
+    // Gold glints distinguish the encounter from placed decorations.
+    for (let i = 0; i < 6; i++) {
+      const phase = motion * 3 + i * 2;
+      if (Math.cos(phase) < -0.3) continue;
+      const dx = i * 15 - 5, dy = Math.round(7 + 7 * Math.sin(phase)) - 12;
+      ctx.fillStyle = "#b06a22";
+      ctx.fillRect(dx - 1, dy - 4, 3, 9);
+      ctx.fillRect(dx - 3, dy - 1, 7, 3);
+      ctx.fillStyle = "#fff88c";
+      ctx.fillRect(dx, dy - 3, 1, 7);
+      ctx.fillRect(dx - 2, dy, 5, 1);
+    }
     ctx.fillStyle = "#34213955";
     ctx.fillRect(4,47,62,4);
     ctx.drawImage(this.sprite,0,0);

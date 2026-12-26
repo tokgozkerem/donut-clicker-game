@@ -1,8 +1,31 @@
 (function () {
   const habitatCosts = [3, 6];
   const discoveryTarget = 40;
-  const merchantInterval = 30 * 60;
-  const merchantCapacity = 3 * merchantInterval;
+  const merchantVisit = 30000;
+  // Percent weights. Keep the guide and the draw on the same table.
+  const merchantRewards = [
+    { weight: 27, kind: "donuts", amount: 10 },
+    { weight: 18, kind: "goods", amount: 2 },
+    { weight: 15, kind: "xp", amount: 10 },
+    { weight: 12, kind: "donuts", amount: 30 },
+    { weight: 10, kind: "ore", type: "Copper", amount: 5 },
+    { weight: 7, kind: "ore", type: "Iron", amount: 3 },
+    { weight: 5, kind: "ore", type: "Gold", amount: 2 },
+    { weight: 3, kind: "donuts", amount: 90 },
+    { weight: 2, kind: "boost", amount: 45 },
+    { weight: 1, kind: "crate", type: "silver" },
+  ];
+
+  function merchantLabel({kind, amount, type}) {
+    switch (kind) {
+      case "donuts": return amount + "s CpS · donuts";
+      case "goods": return amount + " × Farm goods";
+      case "xp": return "+" + amount + " Mastery XP";
+      case "ore": return "+" + amount + " " + type;
+      case "boost": return "3× CpS · " + amount + "s";
+      case "crate": return "Silver crate · Collection";
+    }
+  }
   const numberSuffixes = [
     [1e48, "quindecillion"],
     [1e45, "quattuordecillion"],
@@ -1676,6 +1699,7 @@
         if (!perSecondDisplay) return;
 
         // Per second güncelleme
+        perSecondDisplay.classList.toggle("merchant-boost", this.hasFarmBuff("MERCHANT"));
         const currentPerSecond = Math.floor(this.totalPerSecond * 10) / 10;
         const economicTime = Date.now();
         const legacyBuffs = this.activeMultipliers.filter(
@@ -1881,7 +1905,8 @@
         this.getDonutUpgradeProductionMultiplier();
       const masteryMultiplier = this.farmState?.mastery?.level >= 20 ? 1.05 : 1;
       const companionMultiplier = 1 + this.discoveredCompanions() * 0.02;
-      const temporaryMultiplier = questMultiplier * legacyMultiplier;
+      const merchantMultiplier = this.farmState?.buffs?.MERCHANT?.remaining > 0 ? 3 : 1;
+      const temporaryMultiplier = questMultiplier * legacyMultiplier * merchantMultiplier;
       return {
         prestigeMultiplier,
         globalUpgradeMultiplier,
@@ -2569,8 +2594,7 @@
     createDefaultFarmState() {
       return {
         farmVersion: 1,
-        // Start partway through the first interval for a two-minute introduction.
-        merchantSeconds: merchantInterval - 120,
+        merchantWait: 45 + Math.floor(Math.random() * 76),
         decor: FarmDecor.defaults(),
         habitats: Object.fromEntries(Object.keys(this.farmAnimalDefs).map(type =>
           [type, { level: 0, produced: 0, paused: false }]
@@ -2863,9 +2887,8 @@
       }
 
       const fs = this.farmState;
-      // Visits use real time, including offline time, only while a Farm is owned.
-      // Stop at three visits so a long absence never creates a backlog of clicks.
-      fs.merchantSeconds = Math.min(merchantCapacity, fs.merchantSeconds + wallSeconds);
+      // A single encounter can become due while away. Its short window starts on screen.
+      fs.merchantWait = Math.max(0, fs.merchantWait - wallSeconds);
       this.restoreFarmCareCycles();
       const producingSeconds = {};
 
@@ -4306,32 +4329,79 @@
         <span class="farm-mastery-xp-text" style="font-size:0.52rem;color:rgba(255,234,182,0.4);">${level >= 20 ? "MAX" : this.formatNumber(xp) + "/" + this.formatNumber(nextXp)}</span>`);
     }
 
-    merchantStatus() {
-      const bank = this.farmState.merchantSeconds;
-      const ready = Math.floor(bank / merchantInterval);
-      return {
-        ready,
-        seconds: bank === merchantCapacity ? 0 : Math.ceil((ready + 1) * merchantInterval - bank),
-      };
+    visitMerchant() {
+      if (this.farmState.merchantWait > 0 || this.hasFarmBuff("MERCHANT") ||
+          this.timeState.inactive || !this._saveReady || this.saveWritesBlocked || !this.canWriteSave()) return;
+      this.merchantUntil = this.getGameTime() + merchantVisit;
+      // Schedule at arrival, so reopening a tab cannot reroll a missed encounter.
+      this.farmState.merchantWait = 360 + Math.floor(Math.random() * 361);
+      this.requestSave();
     }
 
-    claimMerchant(choice) {
-      if (choice !== "crate" && choice !== "xp") return false;
+    merchantProgress() {
+      const remaining = this.merchantUntil - this.getGameTime();
+      return remaining > 0 ? 1 - remaining / merchantVisit : null;
+    }
+
+    claimMerchant() {
       if (!this._saveReady || this.saveWritesBlocked || !this.canWriteSave()) return false;
       this.settleBeforeMutation();
-      const fs = this.farmState;
-      if (this.getFarmCount() < 1 || fs.merchantSeconds < merchantInterval) return false;
-      if (choice === "xp" && fs.mastery.level >= 20) return false;
-      fs.merchantSeconds -= merchantInterval;
-      if (choice === "crate") {
-        // Open the parcel now. Unopened inventory crates reset on prestige.
-        this.grantCrateContents("wooden");
-      } else {
-        this.gainMasteryXP(25);
-        this.updateFarmDisplay();
-        this.requestSave();
-      }
+      if (this.merchantProgress() === null || !this.getFarmCount() ||
+          !this.isFarmPanelOpen() || this.farmActiveTab !== "overview" ||
+          this.farmOverview.decor.active || this.timeState.inactive) return false;
+      this.merchantUntil = 0;
+      const reward = this.rollMerchantReward();
+      const message = this.grantMerchantReward(reward);
+      this.invalidateProductionSnapshot();
+      this.updateTotalPerSecond();
+      this.updateDisplay(true);
+      this.updateFarmDisplay();
+      this.showFarmNotification("✦ " + message);
+      this.requestSave();
       return true;
+    }
+
+    rollMerchantReward(random = this.timeRandom()) {
+      let ticket = Math.floor(random * 100);
+      return merchantRewards.find(reward => (ticket -= reward.weight) < 0);
+    }
+
+    grantMerchantReward(reward) {
+      const fs = this.farmState;
+      const { kind, amount, type } = reward;
+      switch (kind) {
+        case "goods": {
+          const candidates = Object.values(this.farmAnimalDefs).filter(def =>
+            this.getFarmCount() >= def.unlockFC &&
+            fs.storage[def.good] + amount <= this.getEffectiveStorageCap(def.good));
+          if (!candidates.length) break;
+          const { good } = candidates[Math.floor(this.timeRandom() * candidates.length)];
+          fs.storage[good] += amount;
+          return "+" + amount + " " + good;
+        }
+        case "xp":
+          if (fs.mastery.level >= 20) break;
+          this.gainMasteryXP(amount);
+          return merchantLabel(reward);
+        case "ore": {
+          const stock = this.ores[type];
+          if (!this.items.mine.count || !Number.isSafeInteger(stock.count + amount)) break;
+          stock.count += amount;
+          return merchantLabel(reward);
+        }
+        case "boost":
+          fs.buffs.MERCHANT = { strength: 3, duration: amount, remaining: amount, source: "merchant" };
+          return merchantLabel(reward);
+        case "crate":
+          this.addFarmCrate(type);
+          return merchantLabel(reward);
+      }
+      // A blocked reward pays the smallest donut prize, never a reroll.
+      const seconds = kind === "donuts" ? amount : merchantRewards[0].amount;
+      const production = this.getProductionBreakdown();
+      const rate = production.standardCPS / production.temporaryMultiplier + production.flatCPS;
+      const payout = Math.max(1, Math.floor(rate * seconds));
+      return this.creditDonuts(payout) ? "+" + this.formatNumber(payout) + " donuts" : "Income unavailable";
     }
 
     // --- Crate System ---
@@ -4345,12 +4415,16 @@
       else if (roll < 0.0185) tier = "silver";
       else if (roll < 0.0685) tier = "wooden";
       if (!tier) return;
+      this.addFarmCrate(tier);
+      this.showFarmNotification("Found a " + tier + " crate!");
+    }
+
+    addFarmCrate(tier) {
       const crates = this.farmState.crates;
       const prefix = "crate_" + this.getGameTime() + "_";
       let n = crates.length;
       while (crates.some(c => c.id === prefix + n)) n++;
       crates.push({ tier, id: prefix + n });
-      this.showFarmNotification("Found a " + tier + " crate!");
     }
 
     openFarmCrate(crateId) {
@@ -5738,7 +5812,7 @@
       }
       // Cursor upgrades multiply the manual base, not the CPS-derived component.
       // The CPS component already includes prestige/globals/temporary effects once.
-      const baseClick = cursorMultiplier * production.temporaryMultiplier;
+      const baseClick = cursorMultiplier * production.questMultiplier * production.legacyMultiplier;
       const cpsClick = production.standardCPS * cpsClickFraction;
       const clickValue = (baseClick + cpsClick + production.dynamicClickBonus) *
         (this.hasFarmBuff("EVENT") ? 2 : 1);
@@ -6906,6 +6980,12 @@
       // Farm tabs
       this.setupFarmTabs();
 
+      const odds = document.getElementById("merchant-odds");
+      for (const reward of merchantRewards) {
+        const row = document.createElement("li");
+        GameText.text(row, reward.weight + "% · " + merchantLabel(reward));
+        odds.append(row);
+      }
       // Farm guide button
       const farmGuideBtn = document.getElementById("farm-guide-btn");
       const farmGuideOverlay = document.getElementById("farm-guide-overlay");
@@ -7284,8 +7364,9 @@
         ore.trend = 0;
       });
       this.orePurchaseLimit = 10;
-      const { mastery, habitats, companion, decor, merchantSeconds } = this.farmState;
-      this.farmState = { ...this.createDefaultFarmState(), mastery, habitats, companion, decor, merchantSeconds };
+      this.merchantUntil = 0;
+      const { mastery, habitats, companion, decor, merchantWait } = this.farmState;
+      this.farmState = { ...this.createDefaultFarmState(), mastery, habitats, companion, decor, merchantWait };
       this.updateFarmCareDisplay();
       this.farmNextAnimalId = 1;
       this._breedSelection = {};
@@ -8945,6 +9026,11 @@
         if (gameState.farmState) {
           const defaults = this.createDefaultFarmState();
           this.farmState = { ...defaults, ...gameState.farmState };
+          this.farmState.decor.owned ??= FarmDecor.counts(this.farmState.decor.items);
+          // Convert the previous visit bank to a single guaranteed encounter.
+          if (gameState.farmState.merchantWait === undefined && this.farmState.merchantSeconds >= 1800)
+            this.farmState.merchantWait = 0;
+          delete this.farmState.merchantSeconds;
           // Ensure nested objects have defaults
           this.farmState.storage = {
             ...defaults.storage,
@@ -9395,7 +9481,8 @@
             count(v.progress)));
       const farmState = (v) =>
         fields(v, {
-          merchantSeconds: s => count(s) && s <= merchantCapacity,
+          merchantWait: s => count(s) && s <= 720,
+          merchantSeconds: s => count(s) && s <= 5400,
           decor: d => FarmDecor.valid(d, v),
           habitats: h => object(h) &&
             Object.keys(h).every(type => Object.hasOwn(this.farmAnimalDefs, type)) &&
@@ -9427,7 +9514,9 @@
             b.slots.length === 2 &&
             b.slots.every(breedingSlot),
           mastery: (m) => fields(m, { xp: count, level: integer }),
-          buffs: record(
+          buffs: buffs => (!buffs?.MERCHANT || (buffs.MERCHANT.strength === 3 &&
+            buffs.MERCHANT.duration === 45 && count(buffs.MERCHANT.remaining) &&
+            buffs.MERCHANT.remaining <= 45)) && record(
             nullable(
               (b) =>
                 object(b) &&
@@ -9435,7 +9524,7 @@
                 positive(b.duration) &&
                 number(b.remaining),
             ),
-          ),
+          )(buffs),
           careWindow: (c) =>
             fields(c, {
               active: boolean,

@@ -11,8 +11,18 @@ class FarmDecor {
     ["Golden hen", 626, 930, 293, 314, 38], ["Crystal well", 944, 914, 294, 333, 49]
   ];
 
+  // Donuts, in sprite order. Each additional copy costs another 25% of base.
+  static prices = [45000, 18000, 12000, 2400, 6000, 4500, 5500, 5000,
+    800, 400, 600, 300, 1800, 3200, 75000, 125000];
+
+  static counts(items) {
+    const counts = FarmDecor.props.map(() => 0);
+    for (const p of items) counts[p.id]++;
+    return counts;
+  }
+
   static defaults() {
-    return { season: 0, rail: 0, path: 0, houses: Array.from({length: 5}, () => ({paint: 0, roof: 0})), items: [] };
+    return { season: 0, rail: 0, path: 0, houses: Array.from({length: 5}, () => ({paint: 0, roof: 0})), items: [], owned: FarmDecor.counts([]) };
   }
 
   static lock(id, farm) {
@@ -30,7 +40,9 @@ class FarmDecor {
       Array.isArray(d.items) && d.items.length <= 60 &&
       d.items.every(p => p && range(p.id, FarmDecor.props.length - 1) &&
         range(p.x, 479) && range(p.y, 269, 124) && range(p.size, 4) &&
-        typeof p.flip === "boolean" && !FarmDecor.lock(p.id, farm));
+        typeof p.flip === "boolean" && !FarmDecor.lock(p.id, farm)) &&
+      (d.owned === undefined || (Array.isArray(d.owned) && d.owned.length === FarmDecor.props.length &&
+        FarmDecor.counts(d.items).every((placed, id) => range(d.owned[id], 60, placed))));
   }
 
   constructor(view) {
@@ -41,6 +53,7 @@ class FarmDecor {
     this.editor = document.getElementById("garden-editor");
     this.surface = document.getElementById("garden-surface");
     this.options = document.getElementById("garden-options");
+    this.balance = document.getElementById("garden-balance");
     this.tip = document.getElementById("garden-tip");
     this.launch = document.getElementById("decorate-farm");
     this.launch.onclick = () => this.open();
@@ -128,25 +141,62 @@ class FarmDecor {
       const from = this[tool];
       if (!from.length) return;
       this[tool === "undo" ? "redo" : "undo"].push(this.data);
-      this.game.farmState.decor = from.pop();
+      // History changes the layout only. Purchases stay in inventory.
+      this.game.farmState.decor = {...from.pop(), owned:this.data.owned};
       this.selected = null;
       this.changed();
     } else if (tool === "move") {
       this.brush = null;
       this.refresh();
+    } else if (tool === "copy" && this.item) {
+      const item = this.item;
+      for (const [dx,dy] of [[32,8],[-32,8],[0,24],[0,-24]]) {
+        const copy = {...item, x:item.x+dx, y:item.y+dy};
+        this.constrain(copy);
+        if (!this.occupied(copy)) return this.place(copy, true);
+      }
+      GameText.text(this.tip, "Choose an open spot");
     } else if (this.item) {
       this.change(() => {
         const item = this.item;
         if (tool === "remove") {
           this.data.items.splice(this.selected, 1);
           this.selected = null;
-        } else if (tool === "copy") {
-          this.selected = this.data.items.push({...item, x: item.x + 32, y: item.y + 8}) - 1;
         } else if (tool === "flip") item.flip = !item.flip;
         else item.size += tool === "larger" ? 1 : -1;
         if (this.item) this.constrain(this.item);
       });
     }
+  }
+
+  occupied(p, except = null) {
+    return this.data.items.some(q => q !== except && Math.hypot(q.x-p.x, q.y-p.y) < 14);
+  }
+
+  offer(id, placed) {
+    const owned = this.data.owned[id];
+    const stored = owned - placed;
+    const cost = stored ? 0 : FarmDecor.prices[id] * (1 + owned / 4);
+    return {stored, cost};
+  }
+
+  place(p, copy = false) {
+    const {items, owned} = this.data;
+    if (items.length >= 60 || FarmDecor.lock(p.id, this.game.farmState) || !this.atlas.naturalWidth) return;
+    if (this.occupied(p)) return GameText.text(this.tip, "Choose an open spot");
+    const {cost} = this.offer(p.id, FarmDecor.counts(items)[p.id]);
+    if (cost) {
+      this.game.settleBeforeMutation();
+      if (this.game.donutCount < cost) return this.refresh();
+      this.game.donutCount -= cost;
+      owned[p.id]++;
+    }
+    this.change(() => {
+      items.push(p);
+      if (copy) this.selected = items.length - 1;
+      this.brush = null;
+    });
+    if (cost) this.game.updateDisplay(!this.game._settlingTime);
   }
 
   choose(field, value) {
@@ -185,7 +235,7 @@ class FarmDecor {
           const icon = document.createElement("canvas");
           icon.width = icon.height = 64;
           this.sprite(icon.getContext("2d"), {id:value,x:32,y:61}, 56);
-          button.append(icon);
+          button.append(icon, document.createElement("small"));
           if (FarmDecor.lock(value, this.game.farmState)) button.className = "garden-locked";
         } else if (field === "paint" && value) {
           button.style.setProperty("--paint", ["","#cf4551","#23958a","#9256b5","#4c87d6","#dc7b22","#474d69"][value]);
@@ -208,6 +258,49 @@ class FarmDecor {
     this.refresh();
   }
 
+  updateBalance() {
+    this.balance.hidden = this.panel !== "garden";
+    if (this.balance.hidden) return;
+    const amount = this.game.donutCount;
+    GameText.text(this.balance, this.game.formatNumber(Math.floor(amount)) + " donuts");
+    if (amount < this.lastBalance || amount >= this.nextCost) this.updatePrices();
+    this.lastBalance = amount;
+  }
+
+  updatePrices() {
+    if (this.panel !== "garden") return;
+    const placed = FarmDecor.counts(this.data.items);
+    const balance = this.game.donutCount;
+    this.nextCost = Infinity;
+    this.options.querySelectorAll("[data-field=prop]").forEach(b => {
+      const id = Number(b.dataset.value);
+      const {stored,cost} = this.offer(id, placed[id]);
+      const locked = FarmDecor.lock(id, this.game.farmState);
+      const label = locked || (stored ? "In storage ×" + stored : cost + " donuts");
+      const price = b.querySelector("small");
+      if (cost > balance) this.nextCost = Math.min(this.nextCost, cost);
+      const short = cost < 10000 ? cost : cost < 1e6 ? Number((cost / 1000).toFixed(1)) + "K" : Number((cost / 1e6).toFixed(1)) + "M";
+      price.textContent = locked ? "—" : stored ? "×" + stored : short;
+      b.classList.toggle("stored", !!stored);
+      b.classList.toggle("unaffordable", cost > balance);
+      GameText.attr(b, "title", FarmDecor.props[id][0] + " · " + label);
+      GameText.attr(b, "aria-label", FarmDecor.props[id][0] + " · " + label);
+    });
+    const id = this.item?.id ?? this.brush;
+    const {stored,cost} = id == null ? {} : this.offer(id, placed[id]);
+    const full = this.data.items.length >= 60;
+    const copy = this.editor.querySelector('[data-tool="copy"]');
+    copy.disabled = !this.item || full || cost > balance;
+    const price = stored ? "In storage ×" + stored : cost + " donuts";
+    const hint = !this.atlas.naturalWidth ? "Decor unavailable" :
+      FarmDecor.lock(id, this.game.farmState) || (full && !this.item ? "Garden full" :
+      this.item ? "Drag to move" + (full ? "" : " · Copy · " + price) :
+      this.brush !== null ? (cost > balance ? "Not enough donuts" : stored ? "Tap the pasture to place" :
+        "Tap to buy and place") + " · " + price : "Choose a decoration or drag one to move");
+    GameText.text(this.tip, [id != null && FarmDecor.props[id][0], hint, this.data.items.length + "/60"].filter(Boolean).join(" · "));
+    this.lastBalance = balance;
+  }
+
   refresh() {
     const item = this.item;
     const full = this.data.items.length >= 60;
@@ -220,14 +313,10 @@ class FarmDecor {
     const disabled = {undo: !this.undo.length, redo: !this.redo.length, smaller: !item || item.size === 0,
       larger: !item || item.size === 4, flip: !item, remove: !item, copy: !item || full};
     this.editor.querySelectorAll("[data-tool]").forEach(b => b.disabled = !!disabled[b.dataset.tool]);
-    const id = item?.id ?? this.brush;
-    const lock = FarmDecor.lock(id, this.game.farmState);
-    const hint = this.panel === "house" ? "Select a building to preview its style" :
-      this.panel === "land" ? "Landscape changes are cosmetic" :
-      this.atlas.complete && !this.atlas.naturalWidth ? "Decor unavailable" :
-      lock || (full && !item ? "Garden full" : this.brush !== null ? "Tap the pasture to place" :
-      item ? "Drag to move" : "Choose a decoration or drag one to move");
-    GameText.text(this.tip, [id != null && FarmDecor.props[id][0], hint, this.data.items.length + "/60"].filter(Boolean).join(" · "));
+    if (this.panel === "garden") this.updatePrices();
+    else GameText.text(this.tip, this.panel === "house" ? "Select a building to preview its style" :
+      "Landscape changes are cosmetic");
+    this.updateBalance();
     this.view.nextFrame = 0;
   }
 
@@ -296,10 +385,9 @@ class FarmDecor {
     const p = this.preview;
     this.cancel();
     if (!p || (this.item && p.x === this.item.x && p.y === this.item.y)) return;
-    this.change(() => {
-      if (this.item) this.data.items[this.selected] = p;
-      else this.data.items.push(p);
-    });
+    if (!this.item) return this.place(p);
+    if (this.occupied(p, this.item)) return GameText.text(this.tip, "Choose an open spot");
+    this.change(() => this.data.items[this.selected] = p);
   }
 
   cancel() {
@@ -313,11 +401,11 @@ class FarmDecor {
     const delta = {ArrowLeft:[-step,0],ArrowRight:[step,0],ArrowUp:[0,-step],ArrowDown:[0,step]}[e.key];
     if (delta) {
       const [dx,dy] = delta;
-      if (this.item) this.change(() => {
-        this.item.x += dx;
-        this.item.y += dy;
-        this.constrain(this.item);
-      });
+      if (this.item) {
+        const p = {...this.item, x:this.item.x+dx, y:this.item.y+dy};
+        this.constrain(p);
+        if (!this.occupied(p, this.item)) this.change(() => this.data.items[this.selected] = p);
+      }
       else {
         this.cursor.x = Math.max(0,Math.min(479,this.cursor.x+dx));
         this.cursor.y = Math.max(125,Math.min(269,this.cursor.y+dy));
@@ -329,7 +417,7 @@ class FarmDecor {
       } else if (this.data.items.length < 60 && !FarmDecor.lock(this.brush,this.game.farmState)) {
         const p = {...this.cursor,id:this.brush,size:2,flip:false};
         this.constrain(p);
-        this.change(() => this.data.items.push(p));
+        this.place(p);
       }
     } else return;
     e.preventDefault();
@@ -382,7 +470,7 @@ class FarmDecor {
     if (this.preview) this.sprite(ctx, this.preview);
     const p = this.preview || this.item;
     if (this.panel === "land") return;
-    ctx.strokeStyle = "#fff4a8";
+    ctx.strokeStyle = this.preview && this.occupied(p, this.item) ? "#ff5647" : "#fff4a8";
     ctx.lineWidth = 2;
     if (this.panel === "house") ctx.strokeRect(this.view.plots[this.house].x-40,45,80,78);
     else if (p) {

@@ -7831,7 +7831,7 @@ body:has(#farm-panel:not(.hidden)) .quest-notification {
   outline: 2px dashed #fffbc4;
   box-shadow: 0 0 0 3px #643f29aa;
 }
-.pasture-footer:not([hidden]), #pasture-detail:not([hidden]), #pasture-pages:not([hidden]) {
+.pasture-footer:not([hidden]), #pasture-detail:not([hidden]) {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -7843,8 +7843,7 @@ body:has(#farm-panel:not(.hidden)) .quest-notification {
   min-height: 54px;
   text-align: left;
 }
-#pasture-pages { white-space: nowrap; }
-#pasture-detail button, #pasture-pages button, #building-detail [data-close] {
+#pasture-detail button, #building-detail [data-close] {
   color: #ffdf97;
   background: #63432d;
   border: 1px solid #ae794a;
@@ -7855,7 +7854,6 @@ body:has(#farm-panel:not(.hidden)) .quest-notification {
   cursor: pointer;
   font-size: 20px;
 }
-#pasture-pages button:disabled { opacity: .4; }
 #pasture-detail canvas { width: 56px; }
 #pasture-detail strong { color: #ffe4a8; font-size: 16px; overflow-wrap: anywhere; }
 .pasture-species, .pasture-traits { font-size: 12px; color: #ebcdad; }
@@ -7871,7 +7869,6 @@ body:has(#farm-panel:not(.hidden)) .quest-notification {
   #pasture-detail canvas { display: none; }
   #pasture-detail strong { font-size: 13px; }
   .pasture-species, .pasture-traits { font-size: 10px; }
-  #pasture-pages:not([hidden]) ~ #pasture-hint { display: none; }
   #pasture-detail:not([hidden]) { gap: 6px; }
   .pasture-stock { max-width: 34%; }
 }
@@ -7943,12 +7940,24 @@ body:has(#farm-panel:not(.hidden)) .quest-notification {
 #garden-options { display: grid; gap: 5px; margin: 7px 0; }
 #garden-options > div:has([data-field=prop]) {
   display: grid;
-  grid-template-columns: repeat(16,minmax(0,1fr));
+  grid-template-columns: repeat(8,minmax(0,1fr));
   gap: 3px;
 }
 #garden-options span { width: 64px; text-align: left; }
 #garden-options [data-field=prop] { padding: 1px; background: #785336; }
 #garden-options [data-field=prop] canvas { width: 100%; max-width: 48px; display: block; margin: auto; }
+#garden-balance { margin-top: 5px; font-weight: bold; }
+#garden-balance::before {
+  content: "";
+  display: inline-block;
+  vertical-align: middle;
+  width: 15px; height: 15px;
+  margin-right: 4px;
+  background: url("img/donutMoney.webp") center / contain no-repeat;
+}
+#garden-options .stored small { color: #b7ee99; }
+#garden-options small { display: block; font: bold 10px/1.4 system-ui; color: #ffe3a2; background: #482b21; border-radius: 4px; }
+#garden-options .unaffordable small { color: #ffad95; }
 #garden-options .garden-locked canvas { opacity: .52; filter: grayscale(.6); }
 #garden-options .garden-locked::after {
   content: "◆";
@@ -7971,10 +7980,10 @@ body:has(#farm-panel:not(.hidden)) .quest-notification {
   max-width: max(540px, calc((96dvh - 356px) * 16 / 9));
 }
 @media (max-width: 640px) {
-  #garden-options > div:has([data-field=prop]) { grid-template-columns: repeat(8,minmax(0,1fr)); }
   #garden-editor { padding: 4px; font-size: 11px; }
   .garden-tools, #garden-options > div { gap: 3px; }
   #garden-options span { width: 47px; }
+  #garden-options small { font-size: 9px; letter-spacing: -.3px; }
   #garden-editor button { padding: 3px 1px; }
   #garden-editor [data-panel=land] { flex: 1.4; }
   #garden-editor [data-panel=house] { flex: 1.3; }
@@ -7985,33 +7994,6 @@ body:has(#farm-panel:not(.hidden)) .quest-notification {
   #farm-overview .pasture-footer button { padding: 6px; }
 }
 
-/* The portrait stays available between visits, including with reduced motion. */
-#merchant-button { display: none; }
-#farm-panel:has(#farm-overview:not(.hidden):not(.decorating)) .farm-header-icon { display: none; }
-#farm-panel:has(#farm-overview:not(.hidden):not(.decorating)) #merchant-button {
-  display: grid;
-  place-items: center;
-  position: relative;
-  width: 48px;
-  height: 50px;
-  padding: 0 0 8px;
-  background: #472843;
-  border: 1px solid #977197;
-  border-radius: 10px;
-  cursor: pointer;
-  flex: none;
-}
-#merchant-button canvas { width: 39px; }
-#merchant-button span {
-  position: absolute;
-  bottom: -1px;
-  font: bold 10px/14px system-ui;
-  color: #ffe4a8;
-  background: #291a2b;
-  border-radius: 5px;
-  padding: 0 4px;
-}
-#farm-panel #merchant-button.arrived span { background: #ffce80; color: #442039; }
 #merchant-wagon {
   position: absolute;
   width: 14.5833%;
@@ -8022,53 +8004,19 @@ body:has(#farm-panel:not(.hidden)) .quest-notification {
   padding: 0;
 }
 #farm-overview.decorating #merchant-wagon { display: none; }
-#merchant-card {
-  text-align: left;
-  border: 1px solid #93628c;
-  border-radius: 10px;
-  background: linear-gradient(115deg,#512c48,#342038);
-  padding: 6px 10px;
+#merchant-wagon { z-index: 1; touch-action: manipulation; }
+#merchant-wagon:is(:focus-visible, :hover) {
+  border-radius: 12px;
+  outline: 2px dashed #fff3a4;
 }
-.merchant-head, .merchant-offers, .merchant-offers button {
-  display: flex;
-  gap: 8px;
-  align-items: center;
+#per-second.merchant-boost::after {
+  content: " ✦ 3×";
+  color: #ffe486;
+  font: bold 15px system-ui;
 }
-.merchant-head canvas { width: 44px; }
-.merchant-head strong { font-size: 15px; }
-#merchant-close {
-  margin-left: auto;
-  border: 1px solid #93628c;
-  border-radius: 8px;
-  background: #392135;
-  color: #ffe4a8;
-  font-size: 19px;
-  width: 32px;
-  height: 32px;
-  cursor: pointer;
-}
-.merchant-offers { margin: 4px 0; align-items: stretch; }
-.merchant-offers button {
-  justify-content: center;
-  background: #ffda92;
-  border: 1px solid #ffd77a;
-  color: #472038;
-  border-radius: 7px;
-  padding: 5px;
-  font: inherit;
-  flex: 1;
-  cursor: pointer;
-}
-.merchant-offers [data-reward=crate] { flex: 1.6; }
-.merchant-offers button:enabled:hover { background: #ffedc5; }
-.merchant-offers button:disabled { background: #563a50; color: #ddc4d6; border-color: #835975; cursor: default; }
-.merchant-offers small { display: block; }
-.merchant-offers canvas { width: 32px; height: auto; }
-#merchant-note { font-size: 11px; text-align: center; color: #fae3ed; }
-@media (max-width:480px) {
-  #farm-panel:has(#farm-overview:not(.hidden):not(.decorating)) #merchant-button { width: 39px; height: 42px; }
-  #merchant-button canvas { width: 32px; }
-  #merchant-card { padding: 5px; }
-  .merchant-offers { gap: 4px; }
-  .merchant-offers canvas { width: 22px; }
+#farm-panel.merchant-boost:has(#farm-overview:not(.hidden)) .farm-section-title::after {
+  content: "✦ 3× CpS";
+  display: block;
+  color: #ffda7c;
+  font-size: 11px;
 }

@@ -164,17 +164,38 @@ const root = path.resolve(__dirname, "..");
       for (let i=0;i<8;i++) _game.buyAnimal("chicken");
       _game.updateFarmDisplay();
     });
-    assert.equal(await actors.count(), 12);
+    assert.equal(await actors.count(), 13);
+    assert.equal(await page.locator("#pasture-pages").count(), 0);
+    const counts = () => page.evaluate(() => {
+      const view = _game.farmOverview;
+      return view.plots.map(p => view.actors.filter(a => a.animal.type === p.type).length);
+    });
+    await page.evaluate(() => {
+      const g = _game;
+      g.creditDonuts(1e12);
+      for (let i=0; i<11; i++) g.buyAnimal("chicken");
+      g.updateFarmDisplay();
+    });
+    assert.deepEqual(await counts(), [11,1,1,1,1]);
+    await page.evaluate(() => {
+      const g = _game;
+      for (const type of ["cow","sheep","bees","pigs"])
+        for (let i=0;i<19;i++) g.buyAnimal(type);
+      g.updateFarmDisplay();
+    });
+    assert.equal(await page.evaluate(() => _game.farmState.animals.length),100);
+    assert.deepEqual(await counts(), [3,3,3,3,3]);
+    await page.waitForFunction(() => [...document.querySelectorAll("#farm-herd button")].every(b => b.style.left));
     await capture("pasture-herd");
-    await page.click("#pasture-pages button:last-child");
-    assert.equal(await actors.count(), 1);
+    await page.setViewportSize({width:1366,height:768});
+    await capture("pasture-full");
     await actors.first().press("Enter");
     assert(await page.isVisible("#pasture-detail"));
     await page.click('.farm-tab[data-tab="barn"]');
     assert(await page.evaluate(() => !_game.farmOverview.animation));
     await page.evaluate(() => { _game.closePanel(); _game.openPanel("farm"); });
     assert(await page.isVisible("#farm-scene"));
-    assert.equal(await actors.count(), 12);
+    assert.equal(await actors.count(), 15);
     await page.tap("#close-farm-panel");
     assert(await page.evaluate(() => !_game.farmOverview.animation));
     assert.deepEqual(errors, []);

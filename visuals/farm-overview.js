@@ -6,27 +6,20 @@ class FarmOverview {
     this.landscape = document.createElement("canvas");
     this.landscape.width = 480;
     this.landscape.height = 270;
+    this.animalLayer = this.landscape.cloneNode().getContext("2d");
     this.lights = this.landscape.cloneNode();
     this.herd = document.getElementById("farm-herd");
     this.sky = document.getElementById("farm-sky");
     this.detail = document.getElementById("pasture-detail");
     this.buildingDetail = document.getElementById("building-detail");
     this.plots = this.createBuildings();
-    this.pages = document.getElementById("pasture-pages");
     this.hint = document.getElementById("pasture-hint");
     this.reduced = matchMedia("(prefers-reduced-motion: reduce)");
     this.start = performance.now();
-    this.page = 0;
     this.actors = [];
     this.frame = this.frame.bind(this);
     this.decor = new FarmDecor(this);
     this.merchant = new FarmMerchant(this);
-    this.pages.querySelectorAll("button").forEach((button, i) => {
-      button.onclick = () => {
-        this.page += i ? 1 : -1;
-        this.update();
-      };
-    });
     this.detail.querySelector("button").onclick = () => {
       this.selected?.button.focus({ preventScroll: true });
       this.select(null);
@@ -138,30 +131,40 @@ class FarmOverview {
 
   stop() {
     this.decor.close();
-    this.merchant.stop();
+    this.merchant.wagon.hidden = true;
     cancelAnimationFrame(this.animation);
     this.animation = null;
     this.nextFrame = 0;
-    this.page = 0;
     this.selected = null;
     this.building = null;
     this.actors = [];
   }
 
+  visibleHerd(animals) {
+    const limit = 15;
+    if (animals.length <= limit) return animals;
+    // Take one per species each round, keeping purchase order within each herd.
+    const groups = this.plots.map(plot => animals.filter(a => a.type === plot.type));
+    const visible = [];
+    for (let round = 0; groups.some(group => round < group.length); round++) {
+      for (const group of groups) {
+        if (group[round]) visible.push(group[round]);
+        if (visible.length === limit) return visible;
+      }
+    }
+    return visible;
+  }
+
   update() {
-    this.merchant.update();
+    document.getElementById("farm-panel").classList.toggle("merchant-boost", this.game.hasFarmBuff("MERCHANT"));
+    if (this.decor.active) this.decor.updateBalance();
+    if (!this.decor.active && this.merchant.sprite) this.game.visitMerchant();
     const { animals } = this.game.farmState;
     this.levels = this.plots.map(plot => this.updateBuilding(plot));
-    const count = Math.ceil(animals.length / 12);
-    this.page = Math.max(0, Math.min(this.page, count - 1));
-    this.pages.hidden = count < 2;
-    this.pages.firstElementChild.disabled = this.page === 0;
-    this.pages.lastElementChild.disabled = this.page >= count - 1;
-    if (count > 1) GameText.text(this.pages.querySelector("span"), (this.page + 1) + "/" + count);
     GameText.text(this.hint, this.plots.some(plot => !plot.market.hidden)
       ? "Tap a building to manage. Tap a stall to sell surplus."
       : animals.length ? "Tap a building or animal for details" : "Buy your first animal in Barn");
-    const visible = animals.slice(this.page * 12, this.page * 12 + 12);
+    const visible = this.visibleHerd(animals);
     if (!this.animation || visible.length !== this.actors.length ||
         visible.some((animal, i) => this.actors[i].animal !== animal)) {
       this.herd.replaceChildren();
@@ -185,7 +188,6 @@ class FarmOverview {
   }
 
   select(actor, building = null) {
-    this.merchant.close();
     this.building = building;
     for (const plot of this.plots)
       plot.button.setAttribute("aria-expanded", String(plot === building));
@@ -254,11 +256,16 @@ class FarmOverview {
       return;
     }
 
-    this.merchant.draw(ctx, now, night);
+    this.merchant.draw(ctx, motion, night);
     for (const plot of this.plots) FarmHabitats.indicators(ctx, plot.x, 120, plot.signals);
 
+    // Mask animals with the exact alpha of the current wind pose. Keep a faint
+    // silhouette for touch users and draw focused animals above the scenery.
+    const mask = this.decorMasks.get(this.wind);
+    const layer = this.animalLayer;
+    if (mask) layer.clearRect(0, 0, 480, 270);
     // Independent walking lanes leave space for product bubbles and touch targets.
-    const rows = Math.ceil(this.actors.length / 4);
+    const rows = Math.min(3, Math.ceil(this.actors.length / 4));
     const perRow = Math.ceil(this.actors.length / (rows || 1));
     this.actors.forEach((actor, i) => {
       const row = Math.floor(i / perRow);
@@ -270,7 +277,7 @@ class FarmOverview {
       actor.lastMotion = motion;
       actor.walkTime = (actor.walkTime ?? 0) + (asleep || elapsed < 0 ? 0 : elapsed);
       const phase = (this.reduced.matches ? 0 : actor.walkTime) * (0.32 + (i % 3) * 0.06) + i * 2.4;
-      const x = Math.round(34 + (i % perRow + 0.5) * width + Math.sin(phase) * Math.min(74, width * 0.29));
+      const x = Math.round(34 + (i % perRow + 0.5) * width + Math.sin(phase) * Math.min(74, width * 0.29, (width - 52) / 2));
       const lane = rows === 3 ? 150 + row * 46 : rows === 2 ? 176 + row * 57 : 194;
       const cartDistance = Math.abs(x - this.merchant.cartX);
       const clearance = Math.max(0, Math.min(1, (100 - cartDistance) / 45));
@@ -282,11 +289,24 @@ class FarmOverview {
       const { button, animal } = actor;
       button.style.left = (x / 4.8) + "%";
       button.style.top = ((y - 12) / 2.7) + "%";
-      if (asleep) FarmAnimals.sleep(ctx, animal.type, x, y, facing, motion, actor.until <= now);
-      else FarmAnimals.draw(ctx, animal.type, x, y, facing, walking ? motion * 9 : 0);
-      if (actor.until > now) {
+      const target = mask && this.selected !== actor && !button.matches(":hover, :focus-visible") ? layer : ctx;
+      if (asleep) FarmAnimals.sleep(target, animal.type, x, y, facing, motion, actor.until <= now);
+      else FarmAnimals.draw(target, animal.type, x, y, facing, walking ? motion * 9 : 0);
+      actor.x = x;
+      actor.y = y;
+    });
+    if (mask) {
+      layer.save();
+      layer.globalCompositeOperation = "destination-out";
+      layer.globalAlpha = 0.78;
+      layer.drawImage(mask, 0, 0);
+      layer.restore();
+      ctx.drawImage(layer.canvas, 0, 0);
+    }
+    this.actors.forEach(({animal, x, y, until}, i) => {
+      if (until > now) {
         // In a packed pasture the top lane sits right below the tappable stalls.
-        const beside = rows === 3 && row === 0;
+        const beside = rows === 3 && i < perRow;
         FarmAnimals.bubble(ctx, animal.type, x + (beside ? 24 : 0),
           y - (beside ? 16 : 36) + Math.sin(motion * 5));
       }
@@ -306,7 +326,13 @@ class FarmOverview {
       const chimney = FarmHabitats.draw(backdrop, type, x, 120, level, lights, design.houses[i]);
       if (chimney) this.chimneys.push(chimney);
     });
-    this.decor.draw(backdrop, lights, wind);
+    if (this.decor.active) this.decor.draw(backdrop, lights, wind);
+    else if (design.items.length) {
+      const mask = this.landscape.cloneNode();
+      this.decor.draw(mask.getContext("2d"), lights, wind);
+      this.decorMasks.set(wind, mask);
+      backdrop.drawImage(mask, 0, 0);
+    }
   }
 
   drawSky(seconds, motion) {
@@ -329,9 +355,11 @@ class FarmOverview {
     if (key !== this.backgroundKey) {
       this.backgroundKey = key;
       this.windFrames = new Map();
+      this.decorMasks = new Map();
       this.paintLandscape(this.landscape, design, 0);
     }
     const wind = this.decor.active ? 0 : Math.round(Math.sin(motion * 1.8) * 0.8 + Math.sin(motion * 3.2) * 0.2);
+    this.wind = wind;
     if (wind && !this.windFrames.has(wind)) {
       const frame = this.landscape.cloneNode();
       this.paintLandscape(frame, design, wind);

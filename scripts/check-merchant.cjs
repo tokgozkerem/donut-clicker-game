@@ -32,130 +32,137 @@ const root = path.resolve(__dirname, "..");
     const page = await open();
     assert(await page.isVisible("#bakery-canvas"));
     const panel = page.locator("#farm-panel");
-    const merchant = page.locator("#merchant-button");
     const wagon = page.locator("#merchant-wagon");
-    const card = page.locator("#merchant-card");
-    const xp = card.locator('[data-reward="xp"]');
-    const crate = card.locator('[data-reward="crate"]');
-    const status = () => page.evaluate(() => _game.merchantStatus());
     async function capture(name) {
       if (process.env.FARM_SCREENSHOTS)
         await panel.screenshot({path: path.join(process.env.FARM_SCREENSHOTS, "living-" + name + ".png")});
     }
-    async function scene(offset, name) {
-      // Only advance the visual clock. No visits should come from this.
-      await page.evaluate(ms => {
-        const view = _game.farmOverview;
-        view.start = performance.now() - ms;
-        view.nextFrame = 0;
-      }, offset);
-      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      await capture(name);
-    }
-
-    assert.deepEqual(await status(), {ready:0, seconds:120});
     await page.evaluate(() => {
       const g = _game;
-      g.settleTime(Date.now(), 3600);
-      if (g.merchantStatus().seconds !== 120) throw Error("Time accrued without a Farm");
       g.items.farm.count = 1;
-      g.tickFarm(119);
-      if (g.merchantStatus().seconds !== 1 || g.merchantStatus().ready) throw Error("Early visit");
-      g.tickFarm(1);
-      if (g.merchantStatus().ready !== 1 || g.merchantStatus().seconds !== 1800) throw Error("First visit");
-      if (g.claimMerchant("other")) throw Error("Invalid reward");
-      g.items.farm.count = 40;
-      g.creditDonuts(1e10);
-      for (const [i,type] of Object.keys(g.farmAnimalDefs).entries()) {
-        g.buyAnimal(type);
-        g.farmState.habitats[type].level = i % 3;
-      }
+      g.updateTotalPerSecond();
       g.openPanel("farm");
     });
-    await page.waitForSelector("#farm-scene");
+    await page.waitForFunction(() => _game.farmOverview.merchant.sprite);
+    assert(await page.isVisible(".farm-header-icon"));
+    assert.equal(await page.locator("#merchant-card, #merchant-button").count(),0);
+    assert(await wagon.isHidden());
+    await capture("normal");
+    assert.equal(await page.locator("#merchant-odds li").count(), 10);
+    const distribution = await page.evaluate(() => {
+      const counts = {};
+      for (let i=0; i<100; i++) {
+        const {kind,type,amount} = _game.rollMerchantReward((i+0.5)/100);
+        const key = type || (kind === "donuts" ? "donuts"+amount : kind);
+        counts[key] = (counts[key] || 0)+1;
+      }
+      return counts;
+    });
+    assert.deepEqual(distribution, {donuts10:27,goods:18,xp:15,donuts30:12,Copper:10,
+      Iron:7,Gold:5,donuts90:3,boost:2,silver:1});
+    await page.evaluate(() => {
+      const g = _game;
+      g.farmState.merchantWait = 0;
+      g.updateFarmDisplay();
+      g.merchantUntil -= 10000;
+      if (!(g.farmState.merchantWait >= 360 && g.farmState.merchantWait <= 720))
+        throw Error("Unexpected interval");
+    });
     await wagon.waitFor({state:"visible"});
-    await scene(180000,"night");
-    await scene(280000,"rainbow");
-    await scene(0,"day");
-    assert.equal((await status()).ready,1);
-    await page.evaluate(() => { _game.farmOverview.merchant.arrival = performance.now() - 7000; });
-    await page.waitForFunction(() => _game.farmOverview.merchant.cartX === 240);
+    await capture("encounter");
+    const base = await page.evaluate(() => [_game.totalPerSecond, _game.calculateClickValue()]);
+    await page.evaluate(() => {
+      const g = _game, roll = g.rollMerchantReward;
+      g.rollMerchantReward = () => roll.call(g,0.975);
+    });
     await wagon.tap();
-    await card.waitFor({state:"visible"});
-    await capture("merchant");
-    await page.click("#merchant-close");
-    assert(await card.isHidden());
-    assert.equal((await status()).ready,1);
-    await page.evaluate(() => { _game.farmOverview.merchant.arrival = performance.now() - 24000; });
     await wagon.waitFor({state:"hidden"});
-    await page.click('.farm-tab[data-tab="barn"]');
-    await page.click('.farm-tab[data-tab="overview"]');
-    assert(await wagon.isHidden(), "Do not replay an old visit");
-    await merchant.press("Enter");
-    await xp.click();
-    assert.equal(await page.evaluate(() => _game.farmState.mastery.xp),25);
-    assert.equal((await status()).ready,0);
-    assert.equal(await page.evaluate(() => _game.claimMerchant("crate")),false);
-
+    assert(await page.evaluate(() => !_game.claimMerchant()));
+    assert.deepEqual(await page.evaluate(() => [_game.totalPerSecond, _game.calculateClickValue()]),[base[0]*3,base[1]]);
+    await capture("boost");
     await page.evaluate(() => {
       const g = _game;
       g.closePanel();
-      g.timeState.inactive = true;
-      g.settleTime(Date.now(),1800);
-      if (g.merchantStatus().ready !== 1) throw Error("Offline visit not at wall time");
-      g.settleTime(Date.now(),7200);
-      g.timeState.inactive = false;
-      if (!g.saveGame()) throw Error("Saving accrued visits failed");
+      if (!g.saveGame()) throw Error("Cannot save merchant boost");
     });
-    assert.deepEqual(await status(), {ready:3,seconds:0});
     await page.reload();
     await page.waitForFunction(() => window._game?._saveOwner);
-    assert.deepEqual(await status(), {ready:3,seconds:0});
-    await page.emulateMedia({reducedMotion:"reduce"});
-    await page.setViewportSize({width:390,height:844});
-    await page.evaluate(() => _game.openPanel("farm"));
-    await merchant.tap();
-    assert(await card.isVisible());
-    assert(await wagon.isHidden());
-    await capture("mobile");
-    for (const width of [320,390]) {
-      await page.setViewportSize({width,height:width===320 ? 568 : 844});
-      assert(await panel.evaluate(el => el.scrollWidth <= el.clientWidth), "Merchant overflow at " + width);
-    }
-    const before = await page.evaluate(() => _game.farmState.mastery.xp);
-    await crate.tap();
-    assert.equal((await status()).ready,2);
-    assert.equal(await page.evaluate(() => _game.farmState.mastery.xp),before+10);
-    assert.equal(await page.evaluate(() => _game.farmState.crates.length),0);
+    assert.equal(await page.evaluate(() => _game.totalPerSecond),base[0]*3);
     await page.evaluate(() => {
-      const g = _game;
-      g.farmState.mastery.level = 20;
-      if (g.claimMerchant("xp") || g.merchantStatus().ready !== 2) throw Error("XP at maximum mastery");
-      g.closePanel();
+      const g = _game, left = g.farmState.buffs.MERCHANT.remaining;
+      const base = g.totalPerSecond/3, before = g.donutCount;
+      g.settleTime(g.getGameTime(),left+2);
+      if (g.hasFarmBuff("MERCHANT") || g.totalPerSecond !== base) throw Error("Boost did not expire");
+      if (Math.abs(g.donutCount-before-base*(3*left+2)) > 0.1) throw Error("Incorrect boost payout");
       g.openPanel("farm");
     });
-    await merchant.tap();
-    assert(await xp.isHidden() || await xp.isDisabled());
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await page.setViewportSize({width:320,height:568});
+    await page.waitForFunction(() => _game.farmOverview.merchant.sprite);
+    await page.click("#decorate-farm");
     await page.evaluate(() => {
-      const g = _game, f = structuredClone(g.farmState);
+      const g = _game;
+      g.farmState.merchantWait = 0;
+      g.updateFarmDisplay();
+      if (g.merchantProgress() !== null) throw Error("Encounter started in editor");
+    });
+    await page.click('[data-tool="done"]');
+    await wagon.waitFor({state:"visible"});
+    await capture("mobile");
+    await page.evaluate(() => {
+      const g = _game;
+      g.merchantUntil = g.getGameTime()-1;
+      if (g.claimMerchant()) throw Error("Expired visit claimed");
+      g.closePanel();
+      g.openPanel("farm");
+      if (g.merchantProgress() !== null) throw Error("Rerolled missed visit");
+      const f = structuredClone(g.farmState);
       const valid = () => g.isValidSaveData({donutCount:0,items:g.items,farmState:f});
-      if (!valid()) throw Error("Valid visits rejected");
-      for (const bad of [-1,5401,"1800"]) {
-        f.merchantSeconds = bad;
-        if (valid()) throw Error("Invalid merchant time accepted");
-      }
-      delete f.merchantSeconds;
+      if(!valid()) throw Error("Valid save rejected");
+      delete f.merchantWait;
+      f.merchantSeconds = 5400;
       if (!valid()) throw Error("Legacy save rejected");
-      g.totalDonutsEarned = g.nextPrestigeThreshold;
-      g.performPrestige();
-      if (g.getFarmCount() || g.claimMerchant("crate")) throw Error("Claim without Farm");
-      g.settleTime(Date.now(),1800);
-      if (g.merchantStatus().ready !== 2) throw Error("Visits changed across prestige");
-      g.items.farm.count = 1;
-      if (!g.claimMerchant("crate") || !g.claimMerchant("crate") || g.claimMerchant("crate"))
-        throw Error("Retained visits not claimable exactly once");
+      f.merchantWait = -1;
+      if (valid()) throw Error("Invalid delay accepted");
+    });
+    await wagon.waitFor({state:"hidden"});
+    await page.evaluate(() => {
+      const g = _game, f = g.farmState;
+      const draw = ticket => g.grantMerchantReward(g.rollMerchantReward((ticket+0.5)/100));
+      const check = (ok, message) => {if (!ok) throw Error(message);};
+      const rate = g.totalPerSecond;
+      g.activeMultipliers.push({amount:5,duration:60000,endTime:g.getGameTime()+60000});
+      g.invalidateProductionSnapshot();
+      check(g.totalPerSecond === rate*5, "Test multiplier missing");
+      for (const [ticket,seconds] of [[0,10],[60,30],[94,90],[72,10]]) {
+        const before = g.donutCount;
+        draw(ticket);
+        check(Math.abs(g.donutCount-before-Math.floor(rate*seconds)) < 1e-6, "Incorrect donut payout "+JSON.stringify({ticket,rate,before,after:g.donutCount}));
+      }
+      const eggs = f.storage.egg;
+      draw(27);
+      check(f.storage.egg === eggs+2, "Unowned or locked goods");
+      f.storage.egg = g.getEffectiveStorageCap("egg");
+      const before = g.donutCount;
+      draw(27);
+      check(Math.abs(g.donutCount-before-Math.floor(rate*10)) < 1e-6, "Storage fallback");
+      const xp = f.mastery.xp;
+      draw(45);
+      check(f.mastery.xp === xp+10, "Mastery reward");
+      f.mastery.level = 20;
+      const max = g.donutCount;
+      draw(45);
+      check(g.donutCount > max && f.mastery.xp === xp+10, "Mastery fallback");
+      g.items.mine.count = 1;
+      for (const [ticket,key,units] of [[72,"Copper",5],[82,"Iron",3],[89,"Gold",2]]) {
+        const before = g.ores[key].count;
+        draw(ticket);
+        check(g.ores[key].count === before+units, key);
+      }
+      draw(99);
+      check(f.crates.at(-1)?.tier === "silver", "Rare crate");
     });
     assert.deepEqual(errors,[]);
-    console.log("Merchant timing, rewards, UI, offline visits, saves and prestige passed");
+    console.log("Merchant odds, all rewards, encounter, bonus, expiry, editor, save and mobile checks passed");
   } finally { await browser.close(); }
 })().catch(error => {console.error(error); process.exitCode = 1;});
