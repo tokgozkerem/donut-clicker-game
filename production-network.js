@@ -117,7 +117,10 @@
       this.lastDispatch = "";
       this.finished = {};
       this.finishedOrders = 0;
-      this.lastFactoryReport = "";
+    }
+
+    get lastFactoryReport() {
+      return this.state.lastFactoryReport ?? "";
     }
 
     static initialState() {
@@ -130,7 +133,6 @@
       this.lastDispatch = "";
       this.finished = {};
       this.finishedOrders = 0;
-      this.lastFactoryReport = "";
     }
 
     static valid(s, items, buildings) {
@@ -138,6 +140,8 @@
         has(buildings, k) && has(items, k) && items[k].count > 0 && k !== "cursor";
       if (
         !object(s) ||
+        (s.lastFactoryReport !== undefined &&
+          (typeof s.lastFactoryReport !== "string" || s.lastFactoryReport.length > 2048)) ||
         !F.valid(s, items.factory?.count ?? 0) ||
         !Array.isArray(s.equipment) ||
         !s.equipment.every((k) => has(gear, k)) ||
@@ -480,7 +484,7 @@
       ]
         .filter(Boolean)
         .join("\n");
-      this.lastFactoryReport = report;
+      this.state.lastFactoryReport = report;
       this.summary.push(report);
       this.finished = {};
       this.finishedOrders = 0;

@@ -3,6 +3,10 @@
   const write = (node, value) => {
     GameText.text(node, value);
   };
+  const setPressed = (button, pressed) => {
+    const value = String(pressed);
+    if (button.getAttribute("aria-pressed") !== value) button.setAttribute("aria-pressed", value);
+  };
   const motion = () => !matchMedia("(prefers-reduced-motion: reduce)").matches;
   const percent = value => {
     const n = Math.round(value * 1000) / 10;
@@ -162,12 +166,13 @@
       if (!g.canPresent() || !g.items.mine.count || this.root.classList.contains("hidden")) return;
       const seconds = Math.ceil((g.workerProductionInterval - g.timeState.mineProgress) / 1000);
       const event = g.mineEvent;
-      byId("mine-progress").value = 60 - seconds;
+      const progress = byId("mine-progress");
+      if (progress.value !== 60 - seconds) progress.value = 60 - seconds;
       write(byId("mine-timer"), seconds);
       byId("mine-timer").classList.toggle("almost-ready", seconds <= 5);
       write(byId("mine-yield"), "+" + g.workers.length * (event?.yield ?? 5));
       write(byId("remainingChances"), g.orePurchaseLimit ? g.orePurchaseLimit + "/10 trades" : "Refill in " + seconds + "s");
-      byId("mine-event").hidden = !event;
+      byId("mine-event").toggleAttribute("hidden", !event);
       if (event) {
         const left = (event.left - 1) * 60 + seconds;
         write(byId("mine-event"), event.name + " · " + event.text + " · " +
@@ -181,7 +186,7 @@
         write(stock.querySelector("b"), GameText.formats.balance.format(count));
         const held = count - g.availableOre(ore.type);
         const note = stock.querySelector("small");
-        note.hidden = held === 0;
+        note.toggleAttribute("hidden", held === 0);
         if (held) write(note, g.formatNumber(held) + " held");
       }
       write(byId("oreCount"), GameText.formats.balance.format(total));
@@ -196,7 +201,7 @@
       const base = g.getOreReferencePrice(ore);
       const count = g.ores[ore.type].count;
       const data = ore.priceHistory;
-      row.setAttribute("aria-pressed", ore === this.selected);
+      setPressed(row, ore === this.selected);
       if (previous?.count === count && previous.data === data &&
           previous.price === ore.price && previous.base === base) return;
       item.previous = { count, data, price: ore.price, base };
@@ -253,15 +258,17 @@
       const g = this.game, ore = this.selected, stock = g.ores[ore.type];
       const available = g.availableOre(ore.type);
       write(byId("mine-selected"), ore.type + " ×" + g.formatNumber(stock.count));
-      byId("mine-protect").checked = g.protectFactory;
-      if (document.activeElement !== byId("mine-keep")) byId("mine-keep").value = stock.keep || 0;
+      const protect = byId("mine-protect"), keep = byId("mine-keep");
+      if (protect.checked !== g.protectFactory) protect.checked = g.protectFactory;
+      if (document.activeElement !== keep && keep.value !== String(stock.keep || 0))
+        keep.value = stock.keep || 0;
       write(byId("mine-free"), g.formatNumber(available) + " available");
       const pnl = (ore.price - (stock.average || 0)) * (stock.bought || 0);
       write(byId("mine-position"), stock.bought ?
         stock.bought + " bought · Avg " + price(g, stock.average) + " · Open P/L " +
         (pnl < 0 ? "−" : "+") + price(g, Math.abs(pnl)) : "");
       for (const b of byId("mine-sizes").children)
-        b.setAttribute("aria-pressed", b.dataset.size === String(this.size));
+        setPressed(b, b.dataset.size === String(this.size));
       const max = this.size === "max";
       const buy = max ? Math.min(g.orePurchaseLimit, Math.floor(g.donutCount / ore.price)) : this.size;
       const sell = max ? available : this.size;
@@ -269,7 +276,7 @@
         const b = byId(id);
         const quote = g.quoteOres(quantities, buying);
         b.order = { quantities, buy: buying, quote };
-        b.disabled = !quote;
+        b.toggleAttribute("disabled", !quote);
         const amount = Object.values(quantities).reduce((a, n) => a + n, 0);
         const reason = !g.orePurchaseLimit ? "No trades" :
           buying && g.isOreTransitionQuote(ore) ? "Sell only" :

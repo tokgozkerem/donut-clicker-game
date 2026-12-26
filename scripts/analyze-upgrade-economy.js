@@ -1,6 +1,39 @@
 // Read-only long-form design probe. Runtime prices remain fixed content literals.
-// Production/transaction math comes from the real Game through the existing harness.
-const { harness } = require('../tests/helpers/game-harness');
+// Run the game's own constructor and economy without launching the browser UI.
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+function loadEconomy() {
+  const context = vm.createContext({
+    performance,
+    document: {
+      getElementById: id => id === 'quests-menu' ? { classList: { add() {} } } : null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener() {},
+    },
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    IntersectionObserver: class {},
+    MinePanel: class {},
+  });
+  context.window = context;
+  for (const filename of ['game-content.js', 'factory-rules.js', 'production-network.js',
+    'visuals/farm-decor.js', 'script.js']) {
+    let source = fs.readFileSync(path.resolve(__dirname, '..', filename), 'utf8');
+    // Expose the private class only inside this isolated VM.
+    if (filename === 'script.js') source = source.replace('class Game {', 'window.Game = class Game {');
+    vm.runInContext(source, context, { filename });
+  }
+  return class EconomyGame extends context.Game {
+    setupModal() {}
+    setupPrestigeModal() {}
+    setupQuestSystem() {}
+    setupMobileMenus() {}
+    updateDisplay() {}
+  };
+}
+const EconomyGame = loadEconomy();
 
 const CORE_OWNERSHIP = [1, 15, 30, 50, 100];
 const TIER_MULTIPLIERS = [1, 5, 50, 5000, 500000];
@@ -33,7 +66,7 @@ function applyCandidate(g) {
 }
 
 function analyze({ candidate = false } = {}) {
-  const { game: g } = harness();
+  const g = new EconomyGame();
   if (candidate) applyCandidate(g);
   const keys = Object.keys(g.items).filter(key => key !== 'cursor'), rows = [];
   for (const [ki, key] of keys.entries()) {
@@ -80,8 +113,8 @@ function analyze({ candidate = false } = {}) {
 // visible economic seconds, not a real-world playtime forecast or an auto-buyer policy.
 function milestoneGoals({ candidate = false } = {}) {
   const rows = [];
-  for (const key of Object.keys(harness().game.items).filter(k => k !== 'cursor')) {
-    const { game: g } = harness();
+  for (const key of Object.keys(new EconomyGame().items).filter(k => k !== 'cursor')) {
+    const g = new EconomyGame();
     if (candidate) applyCandidate(g);
     const b = g.items[key];
     b.count = 1;

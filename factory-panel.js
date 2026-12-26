@@ -46,14 +46,8 @@
         if (!this.fields.auto.hidden) this.automation();
       });
       this.trigger = this.game.domCache.get("factoryImage");
+      // The game's shared keyboard handler activates role="button" controls.
       this.trigger.setAttribute("role", "button");
-
-      this.trigger.addEventListener("keydown", (e) => {
-        if (this.net.owns("factory") && ["Enter", " "].includes(e.key)) {
-          e.preventDefault();
-          this.trigger.click();
-        }
-      });
       this.root.addEventListener("click", (e) => {
         const b = e.target.closest("button");
         if (b) this.click(b, e.detail);
@@ -331,15 +325,15 @@
               n.lineStatus(this.index)
           : "No saved rule",
       );
-      f.locked.hidden = n.factoryCount >= 10;
-      f.settings.hidden = !f.locked.hidden;
-      f.target.max = n.autoLimit;
+      f.locked.toggleAttribute("hidden", n.factoryCount >= 10);
+      f.settings.toggleAttribute("hidden", !f.locked.hidden);
+      if (f.target.max !== String(n.autoLimit)) f.target.max = n.autoLimit;
       for (const option of f.autoProduct.options)
         this.ui.disable(option, n.factoryCount < F.unlock(option.value));
       for (const option of f.autoMode.options)
         this.ui.disable(option, n.factoryCount < 25 && option.value !== "balanced");
       const mode = modes[f.autoMode.value];
-      f.target.min = mode.units;
+      if (f.target.min !== String(mode.units)) f.target.min = mode.units;
       this.text(
         "autoNote",
         "Target " +
@@ -407,7 +401,7 @@
         gear[pin] ||
         jobs[pin] ||
         (["cream", "butter", "royal"].includes(pin) ? specials[pin] : null);
-      this.fields.pinned.hidden = !goal;
+      this.fields.pinned.toggleAttribute("hidden", !goal);
       if (!goal) return;
       this.text("goal", "Pinned · " + (goal.name || pin));
       const items = Object.entries(goal.cost).map(([k, q]) => {
@@ -449,19 +443,19 @@
         .join(" · ");
       this.text("pace", job ? pace : "Pick a product to get started");
       this.text("time", job ? clock(time) : "");
-      f.progress.hidden = !job?.total;
+      f.progress.toggleAttribute("hidden", !job?.total);
       const pct = job?.total ? Math.floor(100 * (1 - job.left / job.total)) : 0;
       if (f.progress.value !== pct) {
         f.progress.value = pct;
         f.dial.style.setProperty("--done", pct + "%");
       }
-      f.rushBox.hidden = !job;
-      f.idle.hidden = !!job;
+      f.rushBox.toggleAttribute("hidden", !job);
+      f.idle.toggleAttribute("hidden", !!job);
       if (job) this.rushPreview(job, building);
       this.text("waiting", "Queue · " + this.waiting.length + "/" + (n.queueLimit - 1));
       for (const i of [1, 2, 3]) {
         const next = queue[i];
-        f["slot" + i].hidden = !next;
+        f["slot" + i].toggleAttribute("hidden", !next);
         if (!next) continue;
         this.text(
           "next" + i,
@@ -515,7 +509,7 @@
         s = n.state,
         k = this.selected;
       const cost = F.inputCost(k, this.mode);
-      f.mode.hidden = n.factoryCount < 25;
+      f.mode.toggleAttribute("hidden", n.factoryCount < 25);
       this.text("modeNote", f.mode.hidden ? "" : modes[this.mode].description);
       this.text("productName", F.name(k) + " ×" + modes[this.mode].units);
       this.text("use", jobs[k].use);
@@ -529,13 +523,13 @@
         }[k] || "machinery";
       this.text("visit", this.visit[0].toUpperCase() + this.visit.slice(1));
       for (const b of this.root.querySelectorAll("button[data-product]")) {
-        b.hidden = n.factoryCount < F.unlock(b.dataset.product);
+        b.toggleAttribute("hidden", n.factoryCount < F.unlock(b.dataset.product));
         const pressed = String(b.dataset.product === k);
         if (b.getAttribute("aria-pressed") !== pressed) b.setAttribute("aria-pressed", pressed);
       }
       for (const row of this.root.querySelectorAll("[data-material]")) {
         const key = row.dataset.material;
-        if (row.hidden !== !cost[key]) row.hidden = !cost[key];
+        row.toggleAttribute("hidden", !cost[key]);
         row.classList.toggle("short", Boolean(cost[key] && n.stock(key) < cost[key]));
         if (cost[key]) this.text(key, Math.floor(n.stock(key) * 100) / 100 + " / " + cost[key]);
       }

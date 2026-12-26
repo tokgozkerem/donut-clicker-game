@@ -268,6 +268,31 @@ const root = path.resolve(__dirname, "..");
     assert.ok(Math.max(...peaks) > 0.85);
     assert.equal(peaks.at(-1), 0);
     assert.equal(await page.textContent("#volume-level"), "0%");
+    // The test clock is paused. Model both browsers that pause their monotonic
+    // clock during sleep and those that continue advancing it.
+    const gaps = await page.evaluate(() => {
+      const g = _game;
+      // Finish the 90-second multiplier from the panel test before sampling a fixed rate.
+      g.settleTime(g.timeState.settledAt, 90);
+      const hour = 3600000;
+      return [[hour, 0], [hour, hour], [24 * hour, 24 * hour], [1000, 1000]].map(
+        ([wall, monotonic]) => {
+          const end = g.timeState.settledAt + wall;
+          g._timeMonotonic = performance.now() - monotonic;
+          const rate = g.getProductionBreakdown().effectiveCPS;
+          const earned = g.settleTime(end);
+          return [earned / rate, g.settleTime(end), g.timeState.inactive, g.timeState.inactiveElapsed];
+        },
+      );
+    });
+    for (const [i, expected] of [900, 900, 10800, 1].entries()) {
+      assert.ok(Math.abs(gaps[i][0] - expected) < 0.001, JSON.stringify(gaps));
+      assert.deepEqual(gaps[i].slice(1), [0, false, 0]);
+    }
+    for (const [amount, expected] of [[-2812.5, "-2,812.5"], [0, "0"], [10, "+10"]]) {
+      await page.evaluate(n => _game.showOfflineModal(90000, n), amount);
+      assert.equal(await page.textContent("#offlineEarningsText"), expected + " donuts");
+    }
     assert.deepEqual(errors, []);
     console.log("Game sounds, click timing, economy, combo cleanup, panel pause and Canvas restore passed");
   } finally {

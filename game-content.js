@@ -484,7 +484,7 @@
           requirement: 500,
           img: "clickUpgrade1.webp",
           description:
-            "Clicking efficiency increases with each second, gaining 1% of the per-second production.",
+            "Standard production excludes the flat Donut Cursor bonus, Specials, power bonuses and Rush penalties.",
         },
         {
           name: "Dough Delight",
@@ -494,7 +494,7 @@
           requirement: 1000,
           img: "clickUpgrade2.webp",
           description:
-            "Clicking efficiency increases with each second, gaining 1% of the per-second production.",
+            "Standard production excludes the flat Donut Cursor bonus, Specials, power bonuses and Rush penalties.",
         },
         {
           name: "Rainbow Sprinkle Surprise",
@@ -504,7 +504,7 @@
           requirement: 2000,
           img: "clickUpgrade3.webp",
           description:
-            "Clicking efficiency increases with each second, gaining 1% of the per-second production.",
+            "Standard production excludes the flat Donut Cursor bonus, Specials, power bonuses and Rush penalties.",
         },
         {
           name: "Strawberry Bliss",
@@ -514,7 +514,7 @@
           requirement: 4000,
           img: "clickUpgrade4.webp",
           description:
-            "Clicking efficiency increases with each second, gaining 1% of the per-second production.",
+            "Standard production excludes the flat Donut Cursor bonus, Specials, power bonuses and Rush penalties.",
         },
         {
           name: "Creamy Classic",
@@ -524,7 +524,7 @@
           requirement: 8000,
           img: "clickUpgrade5.webp",
           description:
-            "Clicking efficiency increases with each second, gaining 1% of the per-second production.",
+            "Standard production excludes the flat Donut Cursor bonus, Specials, power bonuses and Rush penalties.",
         },
         {
           name: "Choco-Chip White Magic",
@@ -534,7 +534,7 @@
           requirement: 16000,
           img: "clickUpgrade6.webp",
           description:
-            "Clicking efficiency increases with each second, gaining 1% of the per-second production.",
+            "Standard production excludes the flat Donut Cursor bonus, Specials, power bonuses and Rush penalties.",
         },
         {
           name: "Auto Catcher",
@@ -1010,7 +1010,7 @@ window.GameText = (() => {
     let data = {};
     try {
       if (next !== "en") {
-        const response = await fetch("locales/" + next + ".json?v=nursery1");
+        const response = await fetch("locales/" + next + ".json?v=offline2");
         if (!response.ok) throw new Error(response.statusText);
         data = await response.json();
         if (!data || Array.isArray(data) || typeof data !== "object" ||

@@ -140,6 +140,8 @@ const root = path.resolve(__dirname, "..");
       if (previous?.machines.racks !== 1 || !previous.lines[0].queue[0].rush)
         throw Error("v3 migration");
       for (const change of [
+        (s) => { s.lastFactoryReport = {}; },
+        (s) => { s.lastFactoryReport = "x".repeat(2049); },
         (s) => {
           s.machines = ["drive", "drive"];
         },
@@ -215,8 +217,31 @@ const root = path.resolve(__dirname, "..");
     assert.equal(await p.locator("#production-panel").isVisible(), false);
     await fx("source");
     assert.equal(await p.locator("#mine-panel").isVisible(), true);
+    // Repainting unchanged panel state should not mutate the DOM.
+    const checkStablePanel = async (id) => {
+      const changes = await p.evaluate((id) => {
+        const panel = document.getElementById(id);
+        const refresh = () => id === "mine-panel"
+          ? _game.minePanel.render() : _game.networkUI.factory.refresh();
+        refresh();
+        const observer = new MutationObserver(() => {});
+        observer.observe(panel, { attributes: true, childList: true, subtree: true });
+        refresh();
+        const records = observer.takeRecords();
+        observer.disconnect();
+        return records.map((r) => [r.target.id || r.target.tagName, r.attributeName]);
+      }, id);
+      assert.deepEqual(changes, [], id + " redundant mutations: " + JSON.stringify(changes));
+    };
+    await checkStablePanel("mine-panel");
+    await p.locator(factory).evaluate((img) => {
+      img.addEventListener("click", () => window.factoryClicks++);
+      window.factoryClicks = 0;
+    });
     await p.locator(factory).press("Enter");
+    assert.equal(await p.evaluate(() => window.factoryClicks), 1);
     assert.equal(await p.locator("#factory-panel").isVisible(), true);
+    await checkStablePanel("factory-panel");
     assert.equal(await p.evaluate(() => _game.items.factory.count), 1);
     const field = (key) => p.locator('#factory-panel [data-field="' + key + '"]');
     await click('[data-product="Cream"]');
@@ -568,6 +593,7 @@ const root = path.resolve(__dirname, "..");
       await p.screenshot({ path: process.env.FACTORY_PREVIEW + ".hint.png" });
     }
     await factoryIcon.click({ position: { x: 45, y: 10 } });
+    assert.equal(await p.locator("#item-info-panel").isVisible(), false);
     assert.equal(await hint.count(), 0);
     assert.equal(await p.evaluate(() => _game.items.factory.count), 10);
     await click('[data-product="Cream"]');
@@ -660,6 +686,9 @@ const root = path.resolve(__dirname, "..");
     );
     await capture("report");
     await click("#closeOfflineModal");
+    const report = await p.evaluate(() => _game.network.lastFactoryReport);
+    await reload();
+    assert.equal(await p.evaluate(() => _game.network.lastFactoryReport), report);
     await click(factory);
     await view("progression");
     await capture("growth");

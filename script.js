@@ -2155,19 +2155,27 @@
         const monotonic = performance.now();
         const activeElapsed = Math.max(0, monotonic - this._timeMonotonic);
         const wallElapsed = Math.max(0, wallNow - state.settledAt);
+        // A visible tab can sleep without a visibility event. performance.now()
+        // may pause or keep ticking across sleep, so use the same wall gap on both.
+        const resumedFromSleep =
+          forcedSeconds === null && !state.inactive && wallElapsed >= 60000;
         const elapsed =
           forcedSeconds !== null
             ? this.economicNumber(forcedSeconds) * 1000
-            : state.inactive
+            : state.inactive || resumedFromSleep
               ? wallElapsed
               : Math.max(activeElapsed, wallElapsed);
         const activeSpeed =
           forcedSeconds !== null || elapsed === 0 ? 1 : activeElapsed / elapsed;
-        const networkSpeed = state.inactive || !this._saveOwner || this.saveWritesBlocked ? 0 : activeSpeed;
         this._timeMonotonic = monotonic;
         const start = state.settledAt;
         const end = start + elapsed;
         if (!Number.isFinite(end)) return 0;
+        if (resumedFromSleep) {
+          state.inactive = true;
+          state.inactiveElapsed = 0;
+        }
+        const networkSpeed = state.inactive || !this._saveOwner || this.saveWritesBlocked ? 0 : activeSpeed;
         const before = this.donutCount;
         this._settlingTime = true;
         try {
@@ -2324,8 +2332,7 @@
             this.checkMilestoneProgress(productionTolerance);
             this.updateQuestMultipliers(cursor);
           }
-          // Forward clock adjustments do not manufacture active income. Backward
-          // adjustments cannot move this checkpoint back or replay an interval.
+          // Never move the checkpoint back or replay an interval.
           state.settledAt = Math.max(state.settledAt, wallNow);
           this.lastUpdateTime = state.settledAt;
           this.lastActiveTime = state.settledAt;
@@ -2334,6 +2341,15 @@
         } finally {
           this._simulationNow = undefined;
           this._settlingTime = false;
+          if (resumedFromSleep) {
+            state.inactive = false;
+            state.inactiveElapsed = 0;
+          }
+        }
+        if (resumedFromSleep) {
+          this.network.flushFactoryReport();
+          if (this.canPresent() && (this.donutCount !== before || this.network.summary.length))
+            this.showOfflineModal(elapsed, this.donutCount - before);
         }
         return this.donutCount - before;
       });
@@ -7078,6 +7094,7 @@
     }
 
     openPanel(type) {
+      this._hideItemInfo?.();
       this.leaderCandidate = null;
       this.farmOverview?.stop();
       if (panelHints[type]) this.clearPanelHint(type);
@@ -7165,13 +7182,13 @@
 
       let efficiencyText;
       if (itemName === "donutUpgrades") {
-        efficiencyText = "Total donuts/sec is increased by 3%";
+        efficiencyText = "Production +3%, except the flat Donut Cursor bonus.";
       } else if (itemName === "nonItemUpgrades") {
         if (upgrade.specialEffect === "automation") {
           efficiencyText =
             "I'll help you catch those delicious falling donuts!";
         } else {
-          efficiencyText = "Clicking gains +1% of your DpS";
+          efficiencyText = "Each click adds 1% of standard donuts per second.";
         }
       } else if (upgrade.specialEffect === "dynamicBoost") {
         efficiencyText =
@@ -7238,7 +7255,9 @@
     }
 
     showItemInfo(itemKey, pinned = false) {
-      if (!this.canPresent() || (!pinned && (window.innerWidth <= 768 || this.pinnedDetails))) return;
+      if (!this.canPresent()) return;
+      if (!pinned && (window.innerWidth <= 768 || this.pinnedDetails ||
+          this.footerContainer.classList.contains("visible"))) return;
       const storeItem = this.domCache.get(itemKey + "StoreItem");
       const rect = pinned ? null : storeItem.getBoundingClientRect();
       this._hideItemInfo?.();
@@ -7747,7 +7766,7 @@
       if (!this.timeState.inactive) this.timeState.inactiveElapsed = 0;
       this._timeMonotonic = performance.now();
       // Notification threshold is presentation only; even short gaps are credited.
-      if ((gap >= 60000 && earnings > 0) || this.network.summary.length)
+      if ((gap >= 60000 && earnings !== 0) || this.network.summary.length)
         this.showOfflineModal(gap, earnings);
     }
 
@@ -7776,7 +7795,10 @@
 
       GameText.text(timeText, `You were away for ${timeString.trim()}` +
         (offlineTime > this.MAX_OFFLINE_TIME ? " · 12h production cap" : ""));
-      GameText.text(earningsText, `+${this.formatNumber(earnings)} donuts`);
+      const sign = earnings > 0 ? "+" : earnings < 0 ? "-" : "";
+      const amount = Math.abs(earnings);
+      const formatted = amount < 1e6 ? GameText.formats.short.format(amount) : this.formatNumber(amount);
+      GameText.text(earningsText, `${sign}${formatted} donuts`);
       GameText.text(document.getElementById("network-return"), this.network.summary.splice(0).join("\n"));
 
       modal.style.display = "flex";

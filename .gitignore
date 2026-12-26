@@ -9,7 +9,8 @@ code_review_findings.md
 
 /docs/
 /AGENTS.md
-/tests/
+/tests/*
+!/tests/game.cjs
 /.claude/
 /*.zip
 /.DS_Store
