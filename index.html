@@ -104,7 +104,7 @@
     />
 
     <!-- CSS -->
-    <link rel="stylesheet" href="styles.css?v=roster1" />
+    <link rel="stylesheet" href="styles.css?v=nursery1" />
     <link rel="stylesheet" href="production-panel.css?v=languages1" />
     <link rel="stylesheet" href="store-visibility.css?v=1.4.4" />
 
@@ -965,9 +965,9 @@
                   </p>
                   <ul>
                     <li><b>Quick</b> — 30 min, 2 trait slots</li>
-                    <li><b>Standard</b> — 2 hours, 2 slots + rare chance</li>
+                    <li><b>Balanced</b> — 2 hours, 2 slots + rare chance</li>
                     <li>
-                      <b>Long</b> — 4 hours, 3 slots + variant chance (unlocks
+                      <b>Special</b> — 4 hours, 3 slots + variant chance (unlocks
                       FC 25)
                     </li>
                   </ul>
@@ -1135,70 +1135,7 @@
             </div>
             <!-- Breeding Tab -->
             <div class="farm-tab-content hidden" data-tab="breeding">
-              <div class="farm-breeding-slots" id="farm-breeding-slots">
-                <div class="breed-slot-card" id="breed-slot-0">
-                  <div class="breed-slot-header">
-                    <span class="breed-slot-title">Breeding Slot 1</span>
-                    <span class="breed-slot-status">Empty</span>
-                  </div>
-                  <div class="breed-slot-body">
-                    <div class="breed-parent-select">
-                      <button
-                        class="farm-btn farm-btn-small breed-select-btn"
-                        data-slot="0"
-                        data-parent="a"
-                      >
-                        Parent A
-                      </button>
-                      <span class="breed-x">x</span>
-                      <button
-                        class="farm-btn farm-btn-small breed-select-btn"
-                        data-slot="0"
-                        data-parent="b"
-                      >
-                        Parent B
-                      </button>
-                    </div>
-                    <div class="breed-program-select">
-                      <button
-                        class="farm-btn farm-btn-small breed-program-btn active"
-                        data-program="quick"
-                      >
-                        Quick (30m)
-                      </button>
-                      <button
-                        class="farm-btn farm-btn-small breed-program-btn"
-                        data-program="standard"
-                      >
-                        Standard (2h)
-                      </button>
-                      <button
-                        class="farm-btn farm-btn-small breed-program-btn"
-                        data-program="long"
-                      >
-                        Long (4h)
-                      </button>
-                    </div>
-                    <div class="breed-progress">
-                      <div class="farm-progress">
-                        <div class="farm-progress-bar" style="width: 0%"></div>
-                      </div>
-                    </div>
-                    <button
-                      class="farm-btn farm-btn-buy breed-start-btn"
-                      data-slot="0"
-                    >
-                      Start Breeding
-                    </button>
-                  </div>
-                </div>
-                <div class="breed-slot-card locked" id="breed-slot-1">
-                  <div class="breed-slot-header">
-                    <span class="breed-slot-title">Breeding Slot 2</span>
-                    <span class="breed-slot-status">Locked (FC 60)</span>
-                  </div>
-                </div>
-              </div>
+              <div id="farm-breeding-slots"></div>
             </div>
             <!-- Contracts Tab -->
             <div class="farm-tab-content hidden" data-tab="contracts">
@@ -1846,7 +1783,7 @@
       </div>
     </div>
 
-    <script defer src="game-content.js?v=roster1"></script>
+    <script defer src="game-content.js?v=nursery1"></script>
     <script defer src="factory-rules.js?v=1.8.0"></script>
     <script defer src="production-network.js?v=1.8.1"></script>
     <script defer src="factory-panel.js?v=languages1"></script>
@@ -1858,8 +1795,10 @@
     <script defer src="visuals/farm-decor.js?v=decor4"></script>
     <script defer src="visuals/farm-wildlife.js"></script>
     <script defer src="visuals/farm-merchant.js?v=merchant2"></script>
-    <script defer src="visuals/farm-overview.js?v=roster1"></script>
-    <script defer src="script.js?v=roster1"></script>
+    <script defer src="visuals/farm-overview.js?v=nursery1"></script>
+    <script defer src="visuals/farm-pairing.js?v=1"></script>
+    <script defer src="visuals/farm-nursery.js?v=1"></script>
+    <script defer src="script.js?v=nursery1"></script>
     <script defer src="visuals/renderer.js?v=f077ce11a1f1"></script>
     <script defer src="visuals/bakery.js?v=languages1"></script>
   </body>

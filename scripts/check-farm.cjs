@@ -226,19 +226,22 @@ const root = path.resolve(__dirname, "..");
       g.openPanel("farm");
     });
     await page.click('.farm-tab[data-tab="breeding"]');
-    await page.locator("#breed-program-1-long").press("Space");
-    assert.equal(await page.locator("#breed-program-1-long:focus").count(), 1);
-    assert.equal(await page.locator("#breed-program-0-quick").getAttribute("aria-pressed"), "true");
-    for (const i of [0,1]) {
-      await page.locator("#breed-program-" + i + "-long").focus();
-      for (const key of ["Enter", "Space"]) {
-        await page.keyboard.press("Tab");
-        await page.keyboard.press(key);
-        assert.equal(await page.locator('[data-breed-slot="' + i + '"] .breed-animal-card:focus[aria-pressed=true]').count(), 1);
+    const breeder = page.locator("#farm-breeding-slots");
+    const parents = await page.evaluate(() => _game.farmState.animals.slice(0, 4).map(animal => animal.id));
+    for (const [i, program] of ["quick", "long"].entries()) {
+      await breeder.locator(`[data-new="${i}"]`).press("Enter");
+      await breeder.locator('[data-species="chicken"]').press("Enter");
+      const option = breeder.locator(`[data-program="${program}"]`);
+      await option.press("Space");
+      assert.equal(await option.getAttribute("aria-pressed"), "true");
+      await breeder.locator('[data-goal="manual"]').press("Enter");
+      for (const [offset, key] of ["Enter", "Space"].entries()) {
+        const parent = breeder.locator(`[data-parent="${parents[i * 2 + offset]}"]`);
+        await parent.press(key);
+        assert.equal(await parent.getAttribute("aria-pressed"), "true");
       }
+      await breeder.locator("[data-start]").press("Enter");
     }
-    for (const i of [0,1])
-      await page.locator('[data-breed-slot="' + i + '"] .breed-start-btn').press("Enter");
     assert.deepEqual(await page.evaluate(() => _game.farmState.breeding.slots.map(s => [s.active,s.program,s.duration])),
       [[true,"quick",1800],[true,"long",14400]]);
     await page.evaluate(() => {

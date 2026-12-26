@@ -572,6 +572,7 @@
       ];
       this.farmEpicChance = 0.005;
       this.farmRareChance = 0.015;
+      this.breedingSlotUnlocks = [15, 60];
       this.farmBreedPrograms = {
         quick: {
           name: "Quick",
@@ -581,14 +582,15 @@
           rareBonus: 0,
         },
         standard: {
-          name: "Standard",
+          name: "Balanced",
           duration: 7200,
           costMult: 5,
           traitSlots: 2,
           rareBonus: 0.05,
         },
         long: {
-          name: "Long",
+          name: "Special",
+          unlockFC: 25,
           duration: 14400,
           costMult: 8,
           traitSlots: 3,
@@ -2680,35 +2682,6 @@
       );
     }
 
-    getFarmRosterSignature() {
-      return JSON.stringify([
-        this.getFarmCount(),
-        this.farmState.feedPlans,
-        this.farmState.animals.map((a) => [
-          a.id,
-          a.name,
-          a.traits,
-          a.variant,
-          a.passport,
-          a.breedCooldown > 0,
-          this.isAnimalBreeding(a.id),
-        ]),
-      ]);
-    }
-
-    getBreedingRenderSignature() {
-      return JSON.stringify([
-        this.getFarmRosterSignature(),
-        this._breedSelection,
-        this.farmState.breeding.slots.map((s) => [
-          s.active,
-          s.parentA,
-          s.parentB,
-          s.program,
-        ]),
-      ]);
-    }
-
     getFarmCareCycles(type) {
       const bonus = this.farmState.careBonus;
       return bonus.cyclesByType
@@ -3782,19 +3755,19 @@
       return { feed, fee, cost: base * this.farmBreedPrograms[program].costMult + fee };
     }
 
-    startBreeding(slotIndex, parentAId, parentBId, program) {
-      this.settleBeforeMutation();
+    breedingBlocker(slotIndex, parentAId, parentBId, program) {
       const fs = this.farmState;
       const fc = this.getFarmCount();
-      if (![0, 1].includes(slotIndex) || (slotIndex === 0 ? fc < 15 : fc < 60))
-        return false;
+      if (!Number.isInteger(slotIndex) || !(fc >= this.breedingSlotUnlocks[slotIndex]))
+        return "Breeding slot locked.";
       const slot = fs.breeding.slots[slotIndex];
-      if (!slot || slot.active || parentAId === parentBId) return false;
+      if (!slot) return "Breeding slot locked.";
+      if (slot.active) return "Breeding slot occupied.";
       if (
         !Object.hasOwn(this.farmBreedPrograms, program) ||
-        (program === "long" && fc < 25)
+        fc < (this.farmBreedPrograms[program].unlockFC ?? 0)
       )
-        return false;
+        return "Breeding program unavailable.";
 
       const parentA = fs.animals.find((a) => a.id === parentAId);
       const parentB = fs.animals.find((a) => a.id === parentBId);
@@ -3803,38 +3776,42 @@
         !parentB ||
         !Object.hasOwn(this.farmAnimalDefs, parentA.type) ||
         !Array.isArray(parentA.traits) ||
-        !Array.isArray(parentB.traits) ||
-        this.isAnimalBreeding(parentAId) ||
-        this.isAnimalBreeding(parentBId)
+        !Array.isArray(parentB.traits)
       )
-        return false;
-      if (parentA.type !== parentB.type) {
-        this.showFarmNotification("Parents must be the same type!");
-        return false;
-      }
+        return "Select both parents first!";
+      if (parentAId === parentBId) return "Parents must be different animals!";
+      if (parentA.type !== parentB.type) return "Parents must be the same type!";
+      if (this.isAnimalBreeding(parentAId) || this.isAnimalBreeding(parentBId))
+        return "Parent already breeding.";
       const def = this.farmAnimalDefs[parentA.type];
-      if (
-        fc < def.unlockFC ||
-        this.barnOccupancy(parentA.type) >= barnCapacity
-      )
-        return false;
+      if (fc < def.unlockFC) return "Species locked.";
+      if (this.barnOccupancy(parentA.type) >= barnCapacity)
+        return "Barn full, including expected offspring.";
       if (
         ![parentA, parentB].every(
           (a) =>
             Number.isFinite(a.breedCooldown ?? 0) &&
             (a.breedCooldown ?? 0) === 0,
         )
-      ) {
-        this.showFarmNotification("Parent(s) still on cooldown!");
+      )
+        return "Parent(s) still on cooldown!";
+      const { cost } = this.breedingQuote(parentA.type, program);
+      if (!Number.isFinite(this.donutCount) || !Number.isFinite(cost) || this.donutCount < cost)
+        return "Not enough donuts for breeding.";
+      return "";
+    }
+
+    startBreeding(slotIndex, parentAId, parentBId, program) {
+      this.settleBeforeMutation();
+      const blocker = this.breedingBlocker(slotIndex, parentAId, parentBId, program);
+      if (blocker) {
+        this.showFarmNotification(blocker);
         return false;
       }
-      const prog = this.farmBreedPrograms[program];
-      if (!prog) return;
+      const fs = this.farmState;
+      const slot = fs.breeding.slots[slotIndex];
+      const parentA = fs.animals.find((a) => a.id === parentAId);
       const { cost, feed } = this.breedingQuote(parentA.type, program);
-      if (!Number.isFinite(this.donutCount) || this.donutCount < cost) {
-        this.showFarmNotification("Not enough donuts for breeding.");
-        return false;
-      }
       this.donutCount -= cost;
 
       slot.active = true;
@@ -3843,10 +3820,9 @@
       slot.program = program;
       slot.feed = feed;
       slot.progress = 0;
-      slot.duration = prog.duration;
+      slot.duration = this.farmBreedPrograms[program].duration;
 
-      if (this._breedSelection?.[slotIndex])
-        this._breedSelection[slotIndex] = { a: null, b: null, program };
+      this._breedSelection = {};
       this.updateFarmDisplay();
       this.updateDisplay(!this._settlingTime);
       this.requestSave();
@@ -3854,27 +3830,8 @@
     }
 
     startBreedingFromUI(slotIndex) {
-      if (!this._breedSelection || !this._breedSelection[slotIndex]) {
-        this.showFarmNotification("Select both parents first!");
-        return;
-      }
-      const sel = this._breedSelection[slotIndex];
-      if (!sel.a || !sel.b) {
-        this.showFarmNotification("Select both parents first!");
-        return;
-      }
-      if (sel.a === sel.b) {
-        this.showFarmNotification("Parents must be different animals!");
-        return;
-      }
-      const parentA = this.farmState.animals.find((a) => a.id === sel.a);
-      if (parentA) {
-        if (this.barnOccupancy(parentA.type) >= barnCapacity) {
-          this.showFarmNotification("Barn full, including expected offspring.");
-          return false;
-        }
-      }
-      return this.startBreeding(slotIndex, sel.a, sel.b, sel.program);
+      const sel = this._breedSelection?.[slotIndex];
+      return this.startBreeding(slotIndex, sel?.a, sel?.b, sel?.program ?? "quick");
     }
 
     // Build breeding preview showing possible trait outcomes
@@ -3924,11 +3881,11 @@
         parentB.variant &&
         parentA.variant === parentB.variant
       ) {
-        variantInfo = `<span style="color:#fccb72;">Guaranteed: ${parentA.variant}</span>`;
+        variantInfo = `<span style="color:#fccb72;">Guaranteed: ${escapeHTML(parentA.variant)}</span>`;
       } else if (parentA.variant && parentB.variant) {
-        variantInfo = `<span style="color:rgba(255,234,182,0.6);">50% each: ${parentA.variant} / ${parentB.variant}</span>`;
+        variantInfo = `<span style="color:rgba(255,234,182,0.6);">50% each: ${escapeHTML(parentA.variant)} / ${escapeHTML(parentB.variant)}</span>`;
       } else if (parentA.variant || parentB.variant) {
-        variantInfo = `<span style="color:rgba(255,234,182,0.6);">50%: ${parentA.variant || parentB.variant}</span>`;
+        variantInfo = `<span style="color:rgba(255,234,182,0.6);">50%: ${escapeHTML(parentA.variant || parentB.variant)}</span>`;
       } else {
         variantInfo = `<span style="color:rgba(255,234,182,0.3);">${variantChance * 100}% random</span>`;
       }
@@ -3944,8 +3901,8 @@
           <span class="breed-mech-desc">60% inherit from parents (rarity-weighted), 40% mutation chance. Can discover new rare/epic traits.</span>
         </div>`,
         long: `<div class="breed-preview-mechanic">
-          <span class="breed-mech-tag" style="background:rgba(206,147,216,0.15);color:#ce93d8;">Guaranteed Best</span>
-          <span class="breed-mech-desc">Best trait from each parent is guaranteed. Extra slot is a pure mutation with boosted rare rates (Epic stays at 0.5%). 15% variant chance.</span>
+          <span class="breed-mech-tag" style="background:rgba(206,147,216,0.15);color:#ce93d8;">Rare traits</span>
+          <span class="breed-mech-desc">Keeps the rarest different traits from the parents. Extra slots roll new traits.</span>
         </div>`,
       };
 
@@ -4591,12 +4548,6 @@
         // Breeding
         breeding:
           "Breeding: Select 2 animals of the same type to breed. Offspring inherit traits from parents!",
-        breedQuick:
-          "Quick: 30min, 3x cost, 2 slots. 80% inherit from parents, no mutation. Predictable trait transfer.",
-        breedStandard:
-          "Standard: 2h, 5x cost, 2 slots. 60% inherit, 40% mutation with rare/epic chance. Balanced.",
-        breedLong:
-          "Long: 4h, 8x cost, 3 slots. Guaranteed best trait from each parent + mutation slot. 15% variant chance.",
         // Animals
         chicken:
           "Chicken: Produces 1 egg every 45s. Fast & cheap, bread-and-butter income.",
@@ -4843,8 +4794,10 @@
         } else if (this.farmActiveTab === "barn") this.updateFarmBarnTab(output);
         else if (this.farmActiveTab === "contracts")
           this.updateFarmContractsTab();
-        else if (this.farmActiveTab === "breeding")
-          this.updateFarmBreedingTabSmart();
+        else if (this.farmActiveTab === "breeding") {
+          this.nursery ??= new FarmNursery(this, barnCapacity, escapeHTML);
+          this.nursery.update();
+        }
         else if (this.farmActiveTab === "collection")
           this.updateFarmCollectionTab();
         this.updateFarmKPIs(output);
@@ -5727,320 +5680,6 @@
       </details>`;
     }
 
-    updateFarmBreedingTabSmart() {
-      const fs = this.farmState;
-      const container = document.getElementById("farm-breeding-slots");
-      if (!container) return;
-      if (
-        !container.dataset.rendered ||
-        container.dataset.signature !== this.getBreedingRenderSignature()
-      ) {
-        this.updateFarmBreedingTab();
-        return;
-      }
-      // Partial update: only progress bars/timers for active slots
-      for (let i = 0; i < fs.breeding.slots.length; i++) {
-        const slot = fs.breeding.slots[i];
-        if (!slot.active) continue;
-        const card = container.querySelector(`[data-breed-slot="${i}"]`);
-        if (!card) continue;
-        const statusEl = card.querySelector(".breed-slot-status");
-        const barEl = card.querySelector(".farm-progress-bar");
-        if (statusEl) {
-          const remaining = Math.ceil(
-            Math.max(0, slot.duration - slot.progress),
-          );
-          GameText.text(statusEl, remaining ? this.formatDuration(remaining) + " remaining" : "Free a barn space to deliver");
-        }
-        if (barEl)
-          barEl.style.width =
-            Math.min(100, (slot.progress / slot.duration) * 100) + "%";
-      }
-    }
-
-    _breedRenderAnimalCard(animal, slotIndex, parentSlot) {
-      const sel = this._breedSelection;
-      const slotSel = sel && sel[slotIndex];
-      const isSelectedA = slotSel && slotSel.a === animal.id;
-      const isSelectedB = slotSel && slotSel.b === animal.id;
-      const isSelected = isSelectedA || isSelectedB;
-      const otherSlotUsed =
-        sel &&
-        Object.values(sel).some(
-          (s, idx) =>
-            idx !== slotIndex && s && (s.a === animal.id || s.b === animal.id),
-        );
-      const onCooldown =
-        animal.breedCooldown > 0 || this.isAnimalBreeding(animal.id);
-      const disabled = otherSlotUsed || onCooldown;
-
-      const rarityColors = {
-        common: "#81c784",
-        rare: "#64b5f6",
-        epic: "#ce93d8",
-      };
-      const traitDots = animal.traits
-        .map((t) => {
-          const td = this.farmTraitDefs.find((d) => d.id === t);
-          return td
-            ? `<span class="breed-card-dot" style="background:${rarityColors[td.rarity]}" title="${td.name} (${td.rarity}): ${this.getTraitDescription(td)}"></span>`
-            : "";
-        })
-        .join("");
-
-      return `<button type="button" id="breed-pick-${slotIndex}-${escapeHTML(animal.id)}" aria-pressed="${isSelected}" ${disabled ? "disabled" : ""} class="breed-animal-card ${isSelected ? "selected" : ""} ${disabled ? "disabled" : ""}"
-        onclick="${disabled ? "" : `window._game.selectBreedParent(${slotIndex},'${animal.id}')`}"
-        title="${escapeHTML(animal.name)}${animal.variant ? " (" + animal.variant + ")" : ""}${onCooldown ? " — Cooldown: " + this.formatDuration(Math.ceil(animal.breedCooldown)) : ""}">
-        <div class="breed-card-name">${escapeHTML(animal.name)}${isSelectedA ? " [A]" : ""}${isSelectedB ? " [B]" : ""}</div>
-        <div class="breed-card-meta">
-          ${traitDots}
-          ${animal.variant ? `<span class="breed-card-variant">${animal.variant}</span>` : ""}
-          ${onCooldown ? `<span class="breed-card-cd">${this.formatDuration(Math.ceil(animal.breedCooldown))}</span>` : ""}
-        </div>
-      </button>`;
-    }
-
-    selectBreedParent(slotIndex, animalId) {
-      if (!this._breedSelection) this._breedSelection = {};
-      if (!this._breedSelection[slotIndex])
-        this._breedSelection[slotIndex] = { a: null, b: null, program: "quick" };
-      const sel = this._breedSelection[slotIndex];
-
-      // If already selected as A → deselect
-      if (sel.a === animalId) {
-        sel.a = null;
-        this.updateFarmBreedingTab();
-        return;
-      }
-      // If already selected as B → deselect
-      if (sel.b === animalId) {
-        sel.b = null;
-        this.updateFarmBreedingTab();
-        return;
-      }
-
-      // Same animal can't be both parents
-      const animal = this.farmState.animals.find((a) => a.id === animalId);
-      if (!animal) return;
-
-      // Fill A first, then B (must be same type as A)
-      if (!sel.a) {
-        sel.a = animalId;
-      } else if (!sel.b) {
-        const parentA = this.farmState.animals.find((a) => a.id === sel.a);
-        if (parentA && parentA.type !== animal.type) {
-          this.showFarmNotification("Both parents must be the same type!");
-          return;
-        }
-        sel.b = animalId;
-      } else {
-        // Both filled → replace B
-        const parentA = this.farmState.animals.find((a) => a.id === sel.a);
-        if (parentA && parentA.type !== animal.type) {
-          // Different type: reset both and start fresh
-          sel.a = animalId;
-          sel.b = null;
-        } else {
-          sel.b = animalId;
-        }
-      }
-      this.updateFarmBreedingTab();
-    }
-
-    updateFarmBreedingTab() {
-      const fc = this.getFarmCount();
-      const fs = this.farmState;
-      const container = document.getElementById("farm-breeding-slots");
-      if (!container) return;
-      if (!this._breedSelection) this._breedSelection = {};
-
-      let html = "";
-
-      for (let i = 0; i < 2; i++) {
-        const slot = fs.breeding.slots[i];
-        const unlocked = (i === 0 && fc >= 15) || (i === 1 && fc >= 60);
-        const reqFC = i === 0 ? 15 : 60;
-
-        if (!unlocked) {
-          html += `<div class="breed-slot-card locked" data-breed-slot="${i}">
-            <div class="breed-slot-header">
-              <span class="breed-slot-title">Slot ${i + 1}</span>
-              <span class="breed-slot-status">Need ${reqFC} farms</span>
-            </div>
-          </div>`;
-          continue;
-        }
-
-        // Active breeding — show progress
-        if (slot.active) {
-          const pct = Math.min(100, (slot.progress / slot.duration) * 100);
-          const remaining = Math.ceil(
-            Math.max(0, slot.duration - slot.progress),
-          );
-          const parentA = fs.animals.find((a) => a.id === slot.parentA);
-          const parentB = fs.animals.find((a) => a.id === slot.parentB);
-          const progDef = this.farmBreedPrograms[slot.program];
-          html += `<div class="breed-slot-card active" data-breed-slot="${i}">
-            <div class="breed-slot-header">
-              <span class="breed-slot-title">Slot ${i + 1} — ${progDef ? progDef.name : slot.program}</span>
-              <span class="breed-slot-status">${remaining ? this.formatDuration(remaining) + " remaining" : "Free a barn space to deliver"}</span>
-            </div>
-            <div class="breed-slot-body">
-              <div class="breed-active-parents">
-                <span class="breed-active-name">${parentA ? escapeHTML(parentA.name) : "?"}</span>
-                <span class="breed-active-x">×</span>
-                <span class="breed-active-name">${parentB ? escapeHTML(parentB.name) : "?"}</span>
-              </div>
-              <div class="farm-progress"><div class="farm-progress-bar" style="width:${pct}%"></div></div>
-            </div>
-          </div>`;
-          continue;
-        }
-
-        // Ready slot — parent selection + program + preview
-        if (!this._breedSelection[i])
-          this._breedSelection[i] = { a: null, b: null, program: "quick" };
-        const sel = this._breedSelection[i];
-        const parentA = sel.a ? fs.animals.find((a) => a.id === sel.a) : null;
-        const parentB = sel.b ? fs.animals.find((a) => a.id === sel.b) : null;
-
-        // Collect available animals (not on cooldown, not used in other slot)
-        const available = {};
-        for (const animal of fs.animals) {
-          if (animal.breedCooldown > 0 || this.isAnimalBreeding(animal.id))
-            continue;
-          if (!available[animal.type]) available[animal.type] = [];
-          available[animal.type].push(animal);
-        }
-
-        // Filter: if parent A is selected, only show same type for roster
-        const filterType = parentA ? parentA.type : null;
-
-        html += `<div class="breed-slot-card" data-breed-slot="${i}">
-          <div class="breed-slot-header">
-            <span class="breed-slot-title">Slot ${i + 1}</span>
-            <span class="breed-slot-status" style="color:#81c784">Ready</span>
-          </div>
-          <div class="breed-slot-body">
-            <!-- Parent slots -->
-            <div class="breed-parent-slots">
-              <button type="button" id="breed-parent-${i}-a" ${sel.a ? "" : "disabled"} class="breed-parent-slot ${sel.a ? "filled" : "empty"}" onclick="${sel.a ? `window._game.selectBreedParent(${i},'${sel.a}')` : ""}">
-                <div class="breed-parent-label">Parent A</div>
-                ${parentA ? this._renderParentCard(parentA) : '<div class="breed-parent-placeholder">Click an animal below</div>'}
-              </button>
-              <div class="breed-parent-x">×</div>
-              <button type="button" id="breed-parent-${i}-b" ${sel.b ? "" : "disabled"} class="breed-parent-slot ${sel.b ? "filled" : "empty"}" onclick="${sel.b ? `window._game.selectBreedParent(${i},'${sel.b}')` : ""}">
-                <div class="breed-parent-label">Parent B</div>
-                ${parentB ? this._renderParentCard(parentB) : `<div class="breed-parent-placeholder">${!sel.a ? "Select A first" : "Click same type"}</div>`}
-              </button>
-            </div>
-
-            <!-- Program selection -->
-            <div class="breed-programs">
-              ${this._renderProgramCard("quick", i, fc)}
-              ${this._renderProgramCard("standard", i, fc)}
-              ${this._renderProgramCard("long", i, fc)}
-            </div>
-
-            <!-- Preview (only when both parents selected) -->
-            <div id="breed-preview-${i}" class="breed-preview-container">
-              ${parentA && parentB ? this.getBreedingPreview(sel.a, sel.b, sel.program) : ""}
-            </div>
-
-            <!-- Start button -->
-            ${
-              parentA && parentB
-                ? `
-              <button class="farm-btn breed-start-btn" onclick="window._game.startBreedingFromUI(${i})">
-                Start Breeding
-              </button>
-            `
-                : ""
-            }
-
-            <!-- Animal picker -->
-            <div class="breed-picker-label">Available Animals ${filterType ? `(${this.farmAnimalDefs[filterType].name})` : ""}</div>
-            <div class="breed-animal-picker">
-              ${Object.entries(available)
-                .filter(([type]) => !filterType || type === filterType)
-                .map(([type, animals]) => {
-                  if (animals.length < 2 && !filterType) return "";
-                  return `<div class="breed-picker-group">
-                  <div class="breed-picker-type">${this.farmAnimalDefs[type].name}</div>
-                  <div class="breed-picker-cards">
-                    ${animals.map((a) => this._breedRenderAnimalCard(a, i, null)).join("")}
-                  </div>
-                </div>`;
-                })
-                .join("")}
-            </div>
-          </div>
-        </div>`;
-      }
-
-      const focusId = container.contains(document.activeElement) && document.activeElement.id;
-      GameText.html(container, html);
-      container.dataset.rendered = "1";
-      container.dataset.signature = this.getBreedingRenderSignature();
-      if (focusId) document.getElementById(focusId)?.focus({ preventScroll: true });
-    }
-
-    _renderParentCard(animal) {
-      const rarityColors = {
-        common: "#81c784",
-        rare: "#64b5f6",
-        epic: "#ce93d8",
-      };
-      const traits = animal.traits
-        .map((t) => {
-          const td = this.farmTraitDefs.find((d) => d.id === t);
-          if (!td) return "";
-          return `<span class="breed-parent-trait" style="color:${rarityColors[td.rarity]};border-color:${rarityColors[td.rarity]}">${td.name}</span>`;
-        })
-        .join("");
-      return `<div class="breed-parent-info">
-        <div class="breed-parent-name">${escapeHTML(animal.name)}</div>
-        ${animal.variant ? `<span class="farm-variant-tag">${animal.variant}</span>` : ""}
-        <div class="breed-parent-traits">${traits || '<span style="color:rgba(255,234,182,0.25);font-size:0.55rem;">No traits</span>'}</div>
-      </div>`;
-    }
-
-    _renderProgramCard(key, slotIndex, fc) {
-      const prog = this.farmBreedPrograms[key];
-      if (!prog) return "";
-      if (key === "long" && fc < 25) {
-        return `<div class="breed-prog-card locked" title="Unlocks at 25 farms">
-          <div class="breed-prog-name">${prog.name}</div>
-          <div class="breed-prog-lock">FC 25</div>
-        </div>`;
-      }
-      const isActive = this._breedSelection[slotIndex].program === key;
-      const mechanics = {
-        quick: "80% inherit, no mutation. Predictable.",
-        standard: "60% inherit, 40% mutation. Balanced.",
-        long: "Best trait from each parent + mutation slot. 15% variant.",
-      };
-      const sel = this._breedSelection[slotIndex];
-      const parentA =
-        sel && sel.a
-          ? this.farmState.animals.find((a) => a.id === sel.a)
-          : null;
-      const costStr = parentA
-        ? this.formatNumber(
-            this.breedingQuote(parentA.type, key).cost,
-          )
-        : "—";
-      const durMin = Math.floor(prog.duration / 60);
-      const durStr =
-        durMin >= 60 ? Math.floor(durMin / 60) + "h" : durMin + "m";
-
-      return `<button type="button" id="breed-program-${slotIndex}-${key}" aria-pressed="${isActive}" class="breed-prog-card ${isActive ? "active" : ""}" onclick="window._game._breedSelection[${slotIndex}].program='${key}';window._game.updateFarmBreedingTab();">
-        <div class="breed-prog-name">${prog.name}</div>
-        <div class="breed-prog-stats">${durStr} · ${prog.traitSlots} slots · ${costStr}</div>
-        <div class="breed-prog-mechanic">${mechanics[key]}</div>
-      </button>`;
-    }
-
     updateFarmCollectionTab() {
       const sellGrid = document.getElementById("farm-sell-grid");
       const buffSlots = document.getElementById("farm-buff-slots");
@@ -6225,10 +5864,7 @@
         panel.classList.toggle("hidden", panel.dataset.tab !== tabName);
       }
       document.querySelector(".farm-content").scrollTop = 0;
-      if (tabName === "breeding") {
-        const slots = document.getElementById("farm-breeding-slots");
-        if (slots) delete slots.dataset.rendered;
-      }
+      if (tabName === "breeding") this.nursery?.reset();
       this.updateFarmDisplay();
     }
 
@@ -7812,8 +7448,7 @@
       this._animalRosterPreferences?.clear();
       const barn = document.getElementById("farm-animal-grid");
       if (barn) barn.innerHTML = "";
-      const breeding = document.getElementById("farm-breeding-slots");
-      if (breeding) delete breeding.dataset.rendered;
+      this.nursery?.reset();
       this.updateFarmMasteryBadge();
       this.lastBakerProduction = this.timeState.settledAt;
       this.lastMineProduction = this.timeState.settledAt;
