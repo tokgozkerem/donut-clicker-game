@@ -41,10 +41,7 @@ class FarmOverview {
     detail.querySelector("[data-manage]").onclick = () => {
       const type = this.building.type;
       document.querySelector('.farm-tab[data-tab="barn"]').click();
-      const block = document.querySelector(`.farm-type-block[data-type="${type}"]`);
-      block.tabIndex = -1;
-      block.focus({ preventScroll: true });
-      block.scrollIntoView({ block: "start" });
+      this.game.showBarnDetail(type);
     };
     detail.querySelector("[data-action]").onclick = event =>
       this.game.habitatAction(this.building.type, event.currentTarget.dataset.action);

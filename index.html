@@ -104,7 +104,7 @@
     />
 
     <!-- CSS -->
-    <link rel="stylesheet" href="styles.css?v=decor4" />
+    <link rel="stylesheet" href="styles.css?v=roster1" />
     <link rel="stylesheet" href="production-panel.css?v=languages1" />
     <link rel="stylesheet" href="store-visibility.css?v=1.4.4" />
 
@@ -1112,16 +1112,26 @@
             <!-- Barn Tab -->
             <div class="farm-tab-content hidden" data-tab="barn">
               <section id="farm-sanctuary" aria-label="Rare companions">
-                <div><strong></strong><span></span></div>
+                <div class="sanctuary-summary">
+                  <strong></strong>
+                  <span data-leader-status aria-live="polite"></span>
+                </div>
                 <div class="farm-companions" role="group" aria-label="Choose a herd leader"></div>
+                <div id="leader-preview" hidden>
+                  <div aria-live="polite" aria-atomic="true">
+                    <strong></strong>
+                    <span data-current-rate></span>
+                    <span data-next-rate></span>
+                    <span data-sale-change></span>
+                    <span>Building CpS stays the same.</span>
+                  </div>
+                  <div class="leader-actions">
+                    <button class="farm-btn" data-cancel>Cancel</button>
+                    <button class="farm-btn" data-confirm>Set as leader</button>
+                  </div>
+                </div>
               </section>
-              <div class="farm-barn-layout">
-                <div class="farm-animal-grid" id="farm-animal-grid"></div>
-                <div
-                  class="farm-storage-section"
-                  id="farm-storage-section"
-                ></div>
-              </div>
+              <div class="farm-animal-grid" id="farm-animal-grid"></div>
             </div>
             <!-- Breeding Tab -->
             <div class="farm-tab-content hidden" data-tab="breeding">
@@ -1836,7 +1846,7 @@
       </div>
     </div>
 
-    <script defer src="game-content.js?v=languages1"></script>
+    <script defer src="game-content.js?v=roster1"></script>
     <script defer src="factory-rules.js?v=1.8.0"></script>
     <script defer src="production-network.js?v=1.8.1"></script>
     <script defer src="factory-panel.js?v=languages1"></script>
@@ -1848,8 +1858,8 @@
     <script defer src="visuals/farm-decor.js?v=decor4"></script>
     <script defer src="visuals/farm-wildlife.js"></script>
     <script defer src="visuals/farm-merchant.js?v=merchant2"></script>
-    <script defer src="visuals/farm-overview.js?v=decor4"></script>
-    <script defer src="script.js?v=decor4"></script>
+    <script defer src="visuals/farm-overview.js?v=roster1"></script>
+    <script defer src="script.js?v=roster1"></script>
     <script defer src="visuals/renderer.js?v=f077ce11a1f1"></script>
     <script defer src="visuals/bakery.js?v=languages1"></script>
   </body>

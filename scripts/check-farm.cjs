@@ -30,6 +30,7 @@ const root = path.resolve(__dirname, "..");
     }
     await context.addInitScript(() => localStorage.setItem("feedbackClosed", "true"));
     const page = await open();
+    assert(await page.isVisible("#bakery-canvas"));
     await page.evaluate(() => {
       const g = _game, f = g.farmState, c = f.contracts;
       const check = (ok, reason) => { if (!ok) throw Error(reason); };
@@ -257,6 +258,13 @@ const root = path.resolve(__dirname, "..");
     });
     await page.click('.farm-tab[data-tab="barn"]');
     await page.click('[data-buy="chicken"]');
+    const summary = page.locator('[data-animal="chicken"] .barn-summary');
+    assert(await summary.isEnabled());
+    assert.equal(await page.locator(".farm-feed-btn").count(), 0);
+    await summary.click();
+    assert(await page.isHidden("#farm-sanctuary"));
+    assert(await page.isVisible("#barn-overview"));
+    await page.click('[data-section="habitat"]');
     const hen = page.locator('[data-habitat="chicken"]');
     const action = hen.locator("[data-action]");
     assert(await action.isDisabled());
@@ -321,7 +329,25 @@ const root = path.resolve(__dirname, "..");
         throw Error("second discovery replaced leader");
       g.updateFarmDisplay();
     }, baseCps);
-    await page.click('.farm-companions [data-type="cow"]');
+    const cow = page.locator('.farm-companions [data-type="cow"]');
+    const preview = page.locator("#leader-preview");
+    const cps = await page.evaluate(() => _game.totalPerSecond);
+    assert(await action.isHidden());
+    await page.click(".barn-detail [data-back]");
+    assert.match(await page.innerText(".sanctuary-summary"), /\+4% permanent building CpS/);
+    await cow.click();
+    assert(await preview.isVisible());
+    assert.equal(await page.evaluate(() => _game.farmState.companion), "chicken");
+    assert.match(await preview.innerText(), /egg\/min · 2.5 → 1.7/);
+    assert.match(await preview.innerText(), /milk\/min · 0.8 → 1.3/);
+    await preview.locator("[data-cancel]").click();
+    assert(await preview.isHidden());
+    assert.equal(await page.evaluate(() => _game.farmState.companion), "chicken");
+    await cow.click();
+    await preview.locator("[data-confirm]").click();
+    assert(await preview.isHidden());
+    assert.equal(await cow.getAttribute("aria-pressed"), "true");
+    assert.equal(await page.evaluate(() => _game.totalPerSecond), cps);
     await page.evaluate(() => {
       const g = _game;
       if (g.getProductionModifier("cow") !== 1.875 || g.getProductionModifier("chicken") !== 1.25)
@@ -335,6 +361,7 @@ const root = path.resolve(__dirname, "..");
       const g = _game, f = g.farmState;
       if (f.companion !== "cow" || f.animals.length || f.habitats.chicken.level !== 3 ||
           g.getProductionModifiers().companionMultiplier !== 1.04) throw Error("sanctuary reset");
+      if (g.habitatAction("chicken", "lead")) throw Error("leader without herd");
       const data = {donutCount:0,items:g.items,farmState:structuredClone(f)};
       if (!g.isValidSaveData(data)) throw Error("valid habitat save rejected");
       data.farmState.habitats.chicken.level = 4;

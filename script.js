@@ -1,6 +1,9 @@
 (function () {
+  const barnCapacity = 20;
   const habitatCosts = [3, 6];
   const discoveryTarget = 40;
+  const leaderMultiplier = 1.5;
+  const discoveryCpsPercent = 2;
   const merchantVisit = 30000;
   // Percent weights. Keep the guide and the draw on the same table.
   const merchantRewards = [
@@ -1904,7 +1907,7 @@
       const globalUpgradeMultiplier =
         this.getDonutUpgradeProductionMultiplier();
       const masteryMultiplier = this.farmState?.mastery?.level >= 20 ? 1.05 : 1;
-      const companionMultiplier = 1 + this.discoveredCompanions() * 0.02;
+      const companionMultiplier = 1 + this.discoveredCompanions() * discoveryCpsPercent / 100;
       const merchantMultiplier = this.farmState?.buffs?.MERCHANT?.remaining > 0 ? 3 : 1;
       const temporaryMultiplier = questMultiplier * legacyMultiplier * merchantMultiplier;
       return {
@@ -2727,7 +2730,7 @@
       );
     }
 
-    getEffectiveStorageCap(good) {
+    getEffectiveStorageCap(good, herd) {
       const animalType = Object.keys(this.farmAnimalDefs).find(
         (k) => this.farmAnimalDefs[k].good === good,
       );
@@ -2736,7 +2739,7 @@
       const masteryBonus = this.farmState.mastery.level * 5;
       let cap = baseCap + masteryBonus;
       // Tireless trait bonus per animal
-      const animals = this.farmState.animals.filter(
+      const animals = herd || this.farmState.animals.filter(
         (a) => a.type === animalType,
       );
       for (const animal of animals) {
@@ -2792,31 +2795,19 @@
       for (const animal of animals) {
         for (const traitId of animal.traits) {
           const tdef = this.farmTraitDefs.find((t) => t.id === traitId);
-          if (tdef && tdef.effect.type === "sellPrice")
-            bonus += tdef.effect.value;
-          if (tdef && tdef.effect.type === "legendaryProd")
-            bonus += tdef.effect.sellPrice;
+          if (tdef) bonus += this.traitSellPriceBonus(tdef.effect);
         }
-        // Variant sell bonus
-        if (animal.variant) {
-          const vdefs = this.farmVariants[animalType];
-          const vdef = vdefs
-            ? vdefs.find((v) => v.name === animal.variant)
-            : null;
-          if (vdef && vdef.effect.sellPrice) bonus += vdef.effect.sellPrice;
-        }
-        // Passport sell bonus
-        if (animal.passport === "merchant") bonus += 0.3;
-        if (animal.passport === "golden") bonus += 0.1;
+        bonus += this.animalVariantDefinition(animal)?.effect.sellPrice || 0;
+        bonus += this.passportSellPriceBonus(animal.passport);
       }
       if (animals.length) price *= 1 + bonus / animals.length;
       return Math.floor(price);
     }
 
-    getProductionModifier(animalType, includeCare = true, feedPlan = this.farmState.feedPlans[animalType]) {
+    getProductionModifier(animalType, includeCare = true, feedPlan = this.farmState.feedPlans[animalType], leader = this.farmState.companion, animals) {
       let mod = 1;
       if (this.farmState.habitats[animalType].level >= 1) mod *= 1.25;
-      if (this.farmState.companion === animalType) mod *= 1.5;
+      if (leader === animalType) mod *= leaderMultiplier;
       if (feedPlan === "ration") mod *= 0.7;
       else if (feedPlan === "premium") mod *= 1.4;
       // Mastery production bonuses
@@ -2832,45 +2823,57 @@
       if (prodBuff && prodBuff.remaining > 0) {
         mod *= prodBuff.strength;
       }
-      // Trait bonuses
-      const animals = this.farmState.animals.filter(
-        (a) => a.type === animalType,
+      return mod * (1 + this.herdProductionBonus(animalType, animals));
+    }
+
+    traitProductionBonus(effect, sameCount) {
+      if (effect.type === "prodSpeed") return effect.value;
+      if (effect.type === "legendaryProd") return effect.prodSpeed;
+      if (effect.type === "socialProd")
+        return Math.min(effect.value * Math.max(0, sameCount - 1), effect.max);
+      return 0;
+    }
+
+    traitSellPriceBonus(effect) {
+      if (effect.type === "sellPrice") return effect.value;
+      if (effect.type === "legendaryProd") return effect.sellPrice;
+      return 0;
+    }
+
+    animalVariantDefinition(animal) {
+      return animal.variant
+        ? this.farmVariants[animal.type]?.find((variant) => variant.name === animal.variant)
+        : undefined;
+    }
+
+    passportProductionBonus(passport) {
+      if (passport === "pioneer") return 0.2;
+      if (passport === "golden") return 0.1;
+      return 0;
+    }
+
+    passportSellPriceBonus(passport) {
+      if (passport === "merchant") return 0.3;
+      if (passport === "golden") return 0.1;
+      return 0;
+    }
+
+    animalProductionBonus(animal, sameCount) {
+      let bonus = 0;
+      for (const id of animal.traits) {
+        const trait = this.farmTraitDefs.find((definition) => definition.id === id);
+        if (trait) bonus += this.traitProductionBonus(trait.effect, sameCount);
+      }
+      bonus += this.animalVariantDefinition(animal)?.effect.prodSpeed || 0;
+      return bonus + this.passportProductionBonus(animal.passport);
+    }
+
+    herdProductionBonus(animalType, animals = this.farmState.animals.filter((animal) => animal.type === animalType)) {
+      if (!animals.length) return 0;
+      const bonus = animals.reduce(
+        (sum, animal) => sum + this.animalProductionBonus(animal, animals.length), 0,
       );
-      let traitProdBonus = 0;
-      for (const animal of animals) {
-        for (const traitId of animal.traits) {
-          const tdef = this.farmTraitDefs.find((t) => t.id === traitId);
-          if (!tdef) continue;
-          if (tdef.effect.type === "prodSpeed")
-            traitProdBonus += tdef.effect.value;
-          if (tdef.effect.type === "legendaryProd")
-            traitProdBonus += tdef.effect.prodSpeed;
-          if (tdef.effect.type === "socialProd") {
-            const sameCount = animals.length;
-            traitProdBonus += Math.min(
-              tdef.effect.value * (sameCount - 1),
-              tdef.effect.max,
-            );
-          }
-        }
-        // Variant production bonus
-        if (animal.variant) {
-          const vdefs = this.farmVariants[animalType];
-          const vdef = vdefs
-            ? vdefs.find((v) => v.name === animal.variant)
-            : null;
-          if (vdef && vdef.effect.prodSpeed)
-            traitProdBonus += vdef.effect.prodSpeed;
-        }
-        // Passport production bonus
-        if (animal.passport === "pioneer") traitProdBonus += 0.2;
-        if (animal.passport === "golden") traitProdBonus += 0.1;
-      }
-      // Average the trait bonuses across all animals of this type
-      if (animals.length > 0) {
-        mod *= 1 + traitProdBonus / animals.length;
-      }
-      return mod;
+      return bonus / animals.length;
     }
 
     // --- Core production tick ---
@@ -3002,7 +3005,18 @@
       return plan === "ration" ? 0.005 : plan === "premium" ? 0.02 : 0;
     }
 
-    getFeedCostPerSecond(type, plan = this.farmState.feedPlans[type] || "standard") {
+    herdFeedDiscount(animals) {
+      let discount = 0;
+      for (const animal of animals) {
+        for (const id of animal.traits) {
+          const trait = this.farmTraitDefs.find((definition) => definition.id === id);
+          if (trait?.effect.type === "feedCost") discount += trait.effect.value;
+        }
+      }
+      return Math.max(discount, -0.5);
+    }
+
+    getFeedCostPerSecond(type, plan = this.farmState.feedPlans[type] || "standard", leader = this.farmState.companion) {
       const def = this.farmAnimalDefs[type];
       const fs = this.farmState;
       if (plan === "standard") return 0;
@@ -3020,26 +3034,14 @@
       const cpsPercent = plan === "ration" ? 0.0008 : 0.0035;
       const scaledCost = (this.totalPerSecond || 0) * cpsPercent;
 
-      // Efficient trait reduces feed cost
-      let feedDiscount = 0;
-      for (const animal of animals) {
-        for (const traitId of animal.traits) {
-          const tdef = this.farmTraitDefs.find((t) => t.id === traitId);
-          if (tdef && tdef.effect.type === "feedCost")
-            feedDiscount += tdef.effect.value;
-        }
-      }
-      // feedDiscount is negative (e.g. -0.10, -0.25), cap at -50%
-      feedDiscount = Math.max(feedDiscount, -0.5);
-
       let price = Math.max(baseCost, scaledCost);
       if (plan === "premium") {
         // Keep at least 20% of incremental direct-sale income before discounts.
-        const standard = this.getProductionModifier(type, false, "standard");
+        const standard = this.getProductionModifier(type, false, "standard", leader, animals);
         const extra = animals.length * standard * 0.4 * this.getSellPrice(def.good) / def.prodInterval;
         price = Math.min(price, extra * 0.8);
       }
-      return price * (1 + feedDiscount);
+      return price * (1 + this.herdFeedDiscount(animals));
     }
 
     applyFarmFeedCosts(deltaSeconds, producingSeconds = null) {
@@ -3056,7 +3058,6 @@
           this.donutCount = Math.max(0, this.donutCount - totalCost);
         } else {
           fs.feedPlans[type] = "standard";
-          this._forceBarnFullRender();
           this.showFarmNotification(
             "Not enough donuts for " + plan + " feed. Switched to Standard.",
           );
@@ -3574,10 +3575,8 @@
       }
     }
 
-    barnOccupancy(type) {
-      const { animals, breeding } = this.farmState;
-      const owned = animals.filter(a => a.type === type);
-      return owned.length + breeding.slots.filter(slot =>
+    barnOccupancy(type, owned = this.farmState.animals.filter(a => a.type === type)) {
+      return owned.length + this.farmState.breeding.slots.filter(slot =>
         slot.active && owned.some(a => a.id === slot.parentA)
       ).length;
     }
@@ -3596,7 +3595,7 @@
       const def = this.farmAnimalDefs[type];
       if (!def) return;
       if (this.getFarmCount() < def.unlockFC) return;
-      if (this.barnOccupancy(type) >= 20) {
+      if (this.barnOccupancy(type) >= barnCapacity) {
         this.showFarmNotification("No space left for " + def.name + " including expected offspring.");
         return;
       }
@@ -3621,6 +3620,8 @@
         passport: null,
         productionTimer: 0,
         feedPlan: "standard",
+        favorite: false,
+        locked: false,
         breedCooldown: 0,
       };
       this.farmState.animals.push(animal);
@@ -3630,11 +3631,24 @@
       this.requestSave();
     }
 
+    setAnimalFlag(animalId, flag) {
+      if (flag !== "favorite" && flag !== "locked") return false;
+      const animal = this.farmState.animals.find(a => a.id === animalId);
+      if (!animal) return false;
+      animal[flag] = !animal[flag];
+      this.requestSave();
+      return true;
+    }
+
     releaseAnimal(animalId) {
       this.settleBeforeMutation();
       const fs = this.farmState;
       const animal = fs.animals.find((a) => a.id === animalId);
       if (!animal) return false;
+      if (animal.locked) {
+        this.showFarmNotification("Unlock this animal before releasing it.");
+        return false;
+      }
       if (this.isAnimalBreeding(animalId)) {
         this.showFarmNotification(
           "This animal is breeding. Wait for breeding to finish before releasing it.",
@@ -3801,7 +3815,7 @@
       const def = this.farmAnimalDefs[parentA.type];
       if (
         fc < def.unlockFC ||
-        this.barnOccupancy(parentA.type) >= 20
+        this.barnOccupancy(parentA.type) >= barnCapacity
       )
         return false;
       if (
@@ -3855,7 +3869,7 @@
       }
       const parentA = this.farmState.animals.find((a) => a.id === sel.a);
       if (parentA) {
-        if (this.barnOccupancy(parentA.type) >= 20) {
+        if (this.barnOccupancy(parentA.type) >= barnCapacity) {
           this.showFarmNotification("Barn full, including expected offspring.");
           return false;
         }
@@ -3985,7 +3999,7 @@
           </div>
           <div class="breed-preview-cell">
             <span class="breed-preview-label">Capacity</span>
-            <span class="breed-preview-value" style="color:${owned >= 19 ? "#fd9193" : owned >= 17 ? "#fccb72" : "#81c784"}">${owned}/20</span>
+            <span class="breed-preview-value" style="color:${owned >= barnCapacity - 1 ? "#fd9193" : owned >= barnCapacity - 3 ? "#fccb72" : "#81c784"}">${owned}/${barnCapacity}</span>
           </div>
           <div class="breed-preview-cell">
             <span class="breed-preview-label">Variant</span>
@@ -4073,7 +4087,7 @@
       const def = this.farmAnimalDefs[type];
       const owned = fs.animals.filter((a) => a.type === type);
       // A legacy save may already have sold the reserved space.
-      if (owned.length >= 20) return false;
+      if (owned.length >= barnCapacity) return false;
       // Cooldowns begin after delivery.
       for (const parent of [parentA, parentB]) {
         const sturdy = this.getActiveFarmTraitEffect("sturdy", [parent]);
@@ -4096,6 +4110,8 @@
         passport: null,
         productionTimer: 0,
         feedPlan: "standard",
+        favorite: false,
+        locked: false,
         breedCooldown: 0,
       };
       fs.animals.push(offspring);
@@ -4609,16 +4625,16 @@
       return count;
     }
 
-    habitatStatus(type) {
+    habitatStatus(type, herd) {
       const fs = this.farmState, def = this.farmAnimalDefs[type];
       const { level, produced } = fs.habitats[type];
       const locked = this.getFarmCount() < def.unlockFC;
-      const owned = fs.animals.filter(a => a.type === type).length;
+      const owned = herd ? herd.length : fs.animals.filter(a => a.type === type).length;
       const free = this.network.available(def.good);
       const cost = habitatCosts[level];
       const action = ["upgrade", "stall", "discover", "lead"][level];
-      const ready = level === 3 ? fs.companion !== type :
-        !locked && owned > 0 && (level === 2 ? produced >= discoveryTarget : free >= cost);
+      const ready = !locked && owned > 0 && (level === 3 ? fs.companion !== type :
+        level === 2 ? produced >= discoveryTarget : free >= cost);
       return { level, locked, owned, free, cost, action, ready };
     }
 
@@ -4630,13 +4646,14 @@
       if (action !== "pause" && (status.action !== action || !status.ready)) return false;
       if (action === "lead") {
         fs.companion = type;
+        this.leaderCandidate = null;
       } else if (action === "pause") {
         if (h.level < 2 || this.network.manages(def.good)) return false;
         h.paused = !h.paused;
       } else if (action === "discover") {
         h.level = 3;
         fs.companion ??= type;
-        this.showFarmNotification(def.companion + " joined! +2% permanent CpS.");
+        this.showFarmNotification(def.companion + " joined! +2% permanent building CpS.");
       } else {
         fs.storage[def.good] -= status.cost;
         h.level++;
@@ -4651,55 +4668,100 @@
       return true;
     }
 
+    leaderStatus(type) {
+      const fs = this.farmState;
+      const def = this.farmAnimalDefs[type];
+      if (!fs.animals.some(a => a.type === type)) return "No animals";
+      if (fs.storage[def.good] >= this.getEffectiveStorageCap(def.good)) return "Full · paused";
+      return "+" + (leaderMultiplier - 1) * 100 + "% " + def.good + "/min";
+    }
+
+    updateLeaderPreview(preview, next) {
+      const current = this.farmState.companion;
+      preview.hidden = !next;
+      if (!next) return;
+      GameText.text(preview.querySelector("strong"), this.farmAnimalDefs[next].companion + " · " + this.leaderStatus(next));
+      let change = 0;
+      for (const [type, selector] of [[current, "[data-current-rate]"], [next, "[data-next-rate]"]]) {
+        const row = preview.querySelector(selector);
+        row.hidden = !type;
+        if (!type) continue;
+        const good = this.farmAnimalDefs[type].good;
+        const plan = this.farmState.feedPlans[type];
+        const before = this.farmRate(type, plan);
+        const after = this.farmRate(type, plan, next);
+        if (before) {
+          // Premium feed's price cap also depends on the active leader.
+          change += (after - before) * this.getSellPrice(good)
+            + this.getFeedCostPerSecond(type, plan) - this.getFeedCostPerSecond(type, plan, next);
+        }
+        GameText.text(row, good + "/min · " + (before ? (before * 60).toFixed(1) + " → " +
+          (after * 60).toFixed(1) : this.leaderStatus(type)));
+      }
+      const amount = Math.abs(change) < 0.005 ? "0" : (change > 0 ? "+" : "−") + Number(Math.abs(change).toFixed(2));
+      GameText.text(preview.querySelector("[data-sale-change]"), "Est. net change if sold · " + amount + " donuts/s");
+    }
+
     updateHabitats(grid) {
       const fs = this.farmState;
       const total = this.discoveredCompanions();
       const summary = document.getElementById("farm-sanctuary");
       const lead = this.farmAnimalDefs[fs.companion];
       const portraits = summary.querySelector(".farm-companions");
+      const preview = summary.querySelector("#leader-preview");
       if (!portraits.children.length) {
         for (const [type, def] of Object.entries(this.farmAnimalDefs)) {
           const button = document.createElement("button");
           button.dataset.type = type;
-          button.onclick = () => this.habitatAction(type, "lead");
+          button.setAttribute("aria-controls", preview.id);
+          button.onclick = () => {
+            this.leaderCandidate = type === this.leaderCandidate || type === this.farmState.companion ? null : type;
+            this.updateHabitats(grid);
+          };
           const icon = document.createElement("img");
           icon.src = "img/farm" + type[0].toUpperCase() + type.slice(1) + ".webp";
           GameText.attr(icon, "alt", def.name);
           button.append(icon);
           portraits.append(button);
         }
+        preview.querySelector("[data-cancel]").onclick = () => {
+          portraits.querySelector('[aria-expanded="true"]')?.focus();
+          this.leaderCandidate = null;
+          this.updateHabitats(grid);
+        };
+        preview.querySelector("[data-confirm]").onclick = () => {
+          const type = this.leaderCandidate;
+          if (type && this.habitatAction(type, "lead"))
+            portraits.querySelector('[aria-pressed="true"]')?.focus();
+        };
       }
       for (const button of portraits.children) {
         const type = button.dataset.type;
         const def = this.farmAnimalDefs[type];
         const unlocked = fs.habitats[type].level === 3;
         const active = type === fs.companion;
+        const owned = fs.animals.some(a => a.type === type);
+        button.disabled = !unlocked || !owned || this.getFarmCount() < def.unlockFC;
+        if (type === this.leaderCandidate && (button.disabled || active)) this.leaderCandidate = null;
         const title = !unlocked ? def.name + " · undiscovered" : def.companion +
-          (active ? " · leading" : " · lead for ×1.5 " + def.good);
-        if (button.title !== GameText.t(title)) {
-          GameText.attr(button, "title", title);
-          GameText.attr(button, "aria-label", title);
-          button.disabled = !unlocked;
-          button.setAttribute("aria-pressed", String(active));
-        }
+          (active ? " · Leading" : button.disabled ? "" : " · Preview") + " · " + this.leaderStatus(type);
+        GameText.attr(button, "title", title);
+        GameText.attr(button, "aria-label", title);
+        button.setAttribute("aria-pressed", String(active));
+        button.setAttribute("aria-expanded", String(type === this.leaderCandidate));
       }
-      setTextIfChanged(summary.querySelector("strong"),
-        `Sanctuary · ${total}/${portraits.children.length} · +${total * 2}% CpS`);
-      setTextIfChanged(summary.querySelector("span"), !fs.animals.length
+      GameText.text(summary.querySelector("strong"),
+        `Sanctuary · ${total}/${portraits.children.length} · +${total * discoveryCpsPercent}% permanent building CpS`);
+      GameText.text(summary.querySelector("[data-leader-status]"), !fs.animals.length
         ? "Buy an animal to start producing goods. Spend them here to improve its habitat."
-        : lead ? lead.companion + " leads · ×1.5 " + lead.good + " output. Only one leader at a time."
+        : lead ? "Leading · " + lead.companion + " · " + this.leaderStatus(fs.companion)
         : "Upgrade a habitat, open a stall, then produce " + discoveryTarget + " more goods to find a rare companion.");
-      for (const panel of grid.querySelectorAll("[data-habitat]")) {
-        const type = panel.dataset.habitat;
-        this.updateHabitatPanel(panel, type, this.habitatStatus(type));
-      }
+      this.updateLeaderPreview(preview, this.leaderCandidate);
     }
 
-    updateHabitatPanel(panel, type, status) {
-      const fs = this.farmState, def = this.farmAnimalDefs[type], h = fs.habitats[type];
-      const { action, cost, free, ready } = status;
-      const managed = this.network.manages(def.good);
-      const toggle = panel.querySelector("[data-stall]");
+    updateStallButton(toggle, type) {
+      const h = this.farmState.habitats[type];
+      const managed = this.network.manages(this.farmAnimalDefs[type].good);
       toggle.hidden = h.level < 2;
       if (!toggle.hidden) {
         toggle.disabled = managed;
@@ -4707,10 +4769,17 @@
         setTextIfChanged(toggle, managed ? "Dispatch controls sales" : h.paused ? "Resume auto-sale"
           : this.canAutoCollect() ? "Auto-sale at 80% · Pause" : "Auto-sale at full · Pause");
       }
+    }
+
+    updateHabitatPanel(panel, type, status) {
+      const fs = this.farmState, def = this.farmAnimalDefs[type], h = fs.habitats[type];
+      const { action, cost, free, ready } = status;
+      this.updateStallButton(panel.querySelector("[data-stall]"), type);
       const button = panel.querySelector("[data-action]");
       const meter = panel.querySelector("progress");
       const label = panel.querySelector("strong");
       const detail = panel.querySelector("small");
+      button.hidden = h.level === 3;
       button.dataset.action = action;
       panel.dataset.level = h.level;
       meter.hidden = h.level === 3;
@@ -4723,21 +4792,22 @@
         meter.max = cost;
         meter.value = Math.min(free, cost);
       } else if (h.level === 2) {
-        title = "Rare companion · +2% CpS";
+        title = "Rare companion · +2% permanent building CpS";
         hint = Math.floor(h.produced) + "/" + discoveryTarget + " " + def.good + " produced";
         text = "Discover";
         meter.max = discoveryTarget;
         meter.value = h.produced;
       } else {
         title = def.companion;
-        hint = "+2% permanent CpS · " + (ready ? "Lead for ×1.5 output" : "×1.5 output active");
-        text = ready ? "Make leader" : "Leading";
+        hint = fs.companion === type ? "Leading · " + this.leaderStatus(type) : "";
+        text = "";
       }
       setTextIfChanged(label, title);
+      detail.hidden = !hint;
       setTextIfChanged(detail, hint);
       GameText.attr(meter, "aria-label", def.name + " " + title);
       setTextIfChanged(button, text);
-      button.disabled = !ready;
+      button.disabled = button.hidden || !ready;
     }
 
     isFarmPanelOpen() {
@@ -4765,51 +4835,56 @@
         if (barnTab.classList.toggle("discovery-ready", ready)) {
           GameText.attr(barnTab, "aria-label", "Barn · discovery ready");
         } else barnTab.removeAttribute("aria-label");
-        // Only update the active tab for performance
+        // Share one herd snapshot between Barn and the farm header for this tick.
+        const output = this.farmOutput();
         if (this.farmActiveTab === "overview") {
           this.farmOverview ??= new FarmOverview(this);
           this.farmOverview.update();
-        } else if (this.farmActiveTab === "barn") this.updateFarmBarnTab();
+        } else if (this.farmActiveTab === "barn") this.updateFarmBarnTab(output);
         else if (this.farmActiveTab === "contracts")
           this.updateFarmContractsTab();
         else if (this.farmActiveTab === "breeding")
           this.updateFarmBreedingTabSmart();
         else if (this.farmActiveTab === "collection")
           this.updateFarmCollectionTab();
-        this.updateFarmKPIs();
+        this.updateFarmKPIs(output);
       }, this.getGameTime());
     }
 
-    updateFarmBarnTab() {
+    updateFarmBarnTab(output = this.farmOutput()) {
       const grid = document.getElementById("farm-animal-grid");
-      const storageSection = document.getElementById("farm-storage-section");
-      if (!grid || !storageSection) return;
-
-      // If DOM already has content, try partial update (preserves scroll, inputs, focus)
-      const signature = this.getFarmRosterSignature();
-      if (
-        grid.children.length > 0 &&
-        grid.dataset.rosterSignature === signature &&
-        grid.querySelector(".farm-type-block")
-      ) {
-        this._partialUpdateBarnTab(grid, storageSection);
-        this.updateHabitats(grid);
+      if (!grid) return;
+      const type = this.barnDetail;
+      if (type && !output[type].animals.length) {
+        this.showBarnDetail(null);
         return;
       }
-
-      // Full render (first time or after structural change)
-      this._fullRenderBarnTab(grid, storageSection);
-      this.updateHabitats(grid);
-      grid.dataset.rosterSignature = signature;
+      const sanctuary = document.getElementById("farm-sanctuary");
+      if (sanctuary.hidden !== !!type) sanctuary.hidden = !!type;
+      // Only membership and reserved births change the list structure. Names and
+      // passports invalidate explicitly. Live rates, flags and timers update in place.
+      const visible = type ? [type] : Object.keys(output);
+      const signature = [type, this.getFarmCount(), ...visible.map(key =>
+        output[key].animals.length + "/" + this.barnOccupancy(key, output[key].animals))].join(":");
+      if (!grid.children.length || grid.dataset.rosterSignature !== signature) {
+        if (type) this.renderBarnDetail(grid, type, output[type].animals);
+        else this._fullRenderBarnTab(grid, output);
+        grid.dataset.rosterSignature = signature;
+      }
+      if (type) this.updateBarnDetail(grid, type, output[type]);
+      else {
+        this._partialUpdateBarnTab(grid, output);
+        this.updateHabitats(grid);
+      }
     }
 
-    feedPriceLabel(type, plan) {
-      const rate = this.farmRate(type, plan);
+    feedPriceLabel(type, plan, animals, cap, price) {
+      const rate = this.farmRate(type, plan, this.farmState.companion, animals, cap);
       if (!rate) return "Full · paused";
       const good = this.farmAnimalDefs[type].good;
       const cost = this.getFeedCostPerSecond(type, plan);
-      const net = rate * this.getSellPrice(good) - cost;
-      const seconds = Math.ceil((this.getEffectiveStorageCap(good) - this.farmState.storage[good]) / rate);
+      const net = rate * price - cost;
+      const seconds = Math.ceil((cap - this.farmState.storage[good]) / rate);
       const format = n => Math.abs(n) < 100 ? Number(n.toFixed(2)) : this.formatNumber(n);
       return `${cost ? format(cost) + "/s" : "Free"} · net ${format(net)}/s · ~${this.formatDuration(seconds)} to full`;
     }
@@ -4820,7 +4895,7 @@
         <button class="farm-feed-btn" aria-pressed="${current === plan}"
           onclick="window._game.setFeedPlan('${type}','${plan}')">
           <strong>${name}</strong><span>${effect}</span>
-          <span data-feed-cost="${plan}">${this.feedPriceLabel(type, plan)}</span>
+          <span data-feed-cost="${plan}"></span>
         </button>`;
       return `<div class="farm-feed-select" role="group" aria-label="${this.farmAnimalDefs[type].name} feed" title="Feed cost and net direct-sale income in donuts per second at current rates, before withdrawals.">
         ${option("standard", "Standard feed", "Normal output")}
@@ -4829,242 +4904,496 @@
       </div>`;
     }
 
-    _fullRenderBarnTab(grid, storageSection) {
+    _fullRenderBarnTab(grid, output) {
       const fc = this.getFarmCount();
-      const fs = this.farmState;
-      if (!this._expandedAnimalTypes) this._expandedAnimalTypes = {};
-
-      let animalHtml = "";
+      let html = "";
       for (const [type, def] of Object.entries(this.farmAnimalDefs)) {
-        const owned = fs.animals.filter((a) => a.type === type);
-        const unlocked = fc >= def.unlockFC;
-        const cost = this.getAnimalCost(type);
-        const canAfford = this.donutCount >= cost;
-        const isExpanded = this._expandedAnimalTypes[type] && owned.length > 0;
-
-        const uniqueTraits = [];
-        for (const animal of owned) {
-          for (const traitId of animal.traits) {
-            if (!uniqueTraits.includes(traitId)) uniqueTraits.push(traitId);
-          }
-        }
-
-        const good = def.good;
-        const cap = this.getEffectiveStorageCap(good);
-        const storagePct =
-          cap > 0 ? Math.min(100, (fs.storage[good] / cap) * 100) : 0;
-        const prodPerMin = (this.farmRate(type) * 60).toFixed(1);
-
-        animalHtml += `
+        const owned = output[type].animals;
+        const locked = fc < def.unlockFC;
+        const places = this.barnOccupancy(type, owned);
+        const pending = places - owned.length;
+        const count = owned.length + (pending ? " (+" + pending + ")" : "") + "/" + barnCapacity;
+        const manage = !locked && owned.length > 0;
+        html += `
           <div class="farm-type-block" data-type="${type}">
-            <div class="farm-animal-card ${!unlocked ? "locked" : ""}" data-animal="${type}" title="${this.getFarmTooltip(type)}">
-              <img src="img/farm${type.charAt(0).toUpperCase() + type.slice(1)}.webp" alt="${def.name}" class="farm-animal-icon" />
-              <div class="farm-animal-info">
-                <div class="farm-animal-header-row">
-                  <span class="farm-animal-name">${def.name}${!unlocked ? " (Need " + def.unlockFC + " farms)" : ""}</span>
-                  ${owned.length > 0 ? `<span class="farm-roster-toggle" onclick="event.stopPropagation();window._game.toggleAnimalRoster('${type}')" title="View individual animals">${isExpanded ? "▾" : "▸"} ${owned.length}</span>` : ""}
-                </div>
-                <span class="farm-animal-count" data-count="${type}">${owned.length > 0 ? `<strong>${owned.length}</strong>/20 | ${prodPerMin} ${def.good}/min` : "Owned: 0"}</span>
-                ${
-                  uniqueTraits.length > 0
-                    ? `<div class="farm-animal-traits">
-                  ${uniqueTraits
-                    .slice(0, 5)
-                    .map((t) => {
-                      const tdef = this.farmTraitDefs.find((td) => td.id === t);
-                      return tdef
-                        ? `<span class="farm-trait-badge ${tdef.rarity}" title="${tdef.name}: ${this.getTraitDescription(tdef)}">${tdef.name}</span>`
-                        : "";
-                    })
-                    .join(
-                      "",
-                    )}${uniqueTraits.length > 5 ? `<span class="farm-trait-badge more">+${uniqueTraits.length - 5}</span>` : ""}
-                </div>`
-                    : ""
-                }
-                <div class="farm-progress"><div class="farm-progress-bar" data-bar="${type}" style="width:${storagePct}%"></div></div>
-              </div>
-              <div class="farm-animal-actions">
-                <button class="farm-btn farm-btn-buy" data-buy="${type}" onclick="window._game.buyAnimal('${type}')" ${!unlocked || !canAfford || this.barnOccupancy(type) >= 20 ? "disabled" : ""}>
-                  <img src="img/donutMoney.webp" class="donut-money-icon" /> ${this.formatNumber(cost)}
-                </button>
-              </div>
-              ${unlocked && owned.length ? `
-                <div class="farm-habitat" data-habitat="${type}">
-                  <div><strong></strong><small></small><progress></progress></div>
-                  <button class="farm-btn" data-action="" onclick="window._game.habitatAction('${type}',this.dataset.action)"></button>
-                  <button class="farm-btn" data-stall onclick="window._game.habitatAction('${type}','pause')"></button>
-                </div>
-                ${this.renderFeedPlans(type, fc)}` : ""}
+            <div class="farm-animal-card${locked ? " locked" : ""}" data-animal="${type}">
+              <button class="barn-summary" title="${this.getFarmTooltip(type)}"
+                ${manage ? `onclick="window._game.showBarnDetail('${type}', this.querySelector('.ready') ? 'habitat' : 'overview')"` : "disabled"}>
+                <img src="img/farm${type.charAt(0).toUpperCase() + type.slice(1)}.webp" alt="" class="farm-animal-icon" />
+                <span class="barn-species">
+                  <strong class="farm-animal-name">${def.name}</strong>
+                  <span class="farm-animal-count"${pending ? ' title="Space reserved for offspring"' : ""}>${count}</span>
+                </span>
+                <span class="barn-stock">
+                  <span>${def.good}</span><b data-stock></b>
+                  <span class="farm-progress"><span class="farm-progress-bar"></span></span>
+                </span>
+                <span class="barn-rate"></span>
+                ${manage ? '<span class="barn-manage"><span>Manage</span></span>' : ""}
+              </button>
+              ${locked ? `<span class="barn-limit">Need ${def.unlockFC} farms</span>` :
+                places >= barnCapacity ? this.barnLimitLabel(pending) :
+                `<button class="farm-btn farm-btn-buy" data-buy="${type}" onclick="window._game.buyAnimal('${type}')">
+                  <img src="img/donutMoney.webp" alt="" class="donut-money-icon" /><span></span>
+                </button>`}
             </div>
-            ${isExpanded ? this.renderAnimalRoster(type, owned) : ""}
-          </div>
-        `;
+          </div>`;
       }
-      GameText.html(grid, animalHtml);
-      this._renderStorageBars(storageSection);
+      GameText.html(grid, html);
     }
 
-    _partialUpdateBarnTab(grid, storageSection) {
-      const fc = this.getFarmCount();
-      const fs = this.farmState;
-
-      for (const [type, def] of Object.entries(this.farmAnimalDefs)) {
-        const owned = fs.animals.filter((a) => a.type === type);
-        const good = def.good;
-        const cap = this.getEffectiveStorageCap(good);
-        const storagePct =
-          cap > 0 ? Math.min(100, (fs.storage[good] / cap) * 100) : 0;
-        const prodPerMin = (this.farmRate(type) * 60).toFixed(1);
-
-        // Update progress bar
-        const bar = grid.querySelector(`[data-bar="${type}"]`);
-        if (bar) bar.style.width = storagePct + "%";
-
-        // Update count & prod/min
-        const countEl = grid.querySelector(`[data-count="${type}"]`);
-        if (countEl)
-          GameText.html(countEl, owned.length > 0
-              ? `<strong>${owned.length}</strong>/20 | ${prodPerMin} ${def.good}/min`
-              : "Owned: 0");
-
-        // Update buy button cost & affordability
-        const buyBtn = grid.querySelector(`[data-buy="${type}"]`);
-        if (buyBtn) {
-          const cost = this.getAnimalCost(type);
-          const canAfford = this.donutCount >= cost;
-          const unlocked = fc >= def.unlockFC;
-          buyBtn.disabled = !unlocked || !canAfford || this.barnOccupancy(type) >= 20;
-          const textNode = buyBtn.lastChild;
-          if (textNode) textNode.textContent = " " + this.formatNumber(cost);
-        }
-
-        for (const price of grid.querySelectorAll(`[data-animal="${type}"] [data-feed-cost]`)) {
-          const label = this.feedPriceLabel(type, price.dataset.feedCost);
-          GameText.text(price, label);
-        }
-
-        // Update cooldown tags in roster (lightweight, no re-render)
-        const roster = grid.querySelector(
-          `.farm-type-block[data-type="${type}"] .farm-roster`,
-        );
-        if (roster) {
-          for (const animal of owned) {
-            if (animal.breedCooldown > 0) {
-              const row = roster.querySelector(
-                `[data-animal-id="${animal.id}"] .farm-cooldown-tag`,
-              );
-              if (row)
-                row.textContent = this.formatDuration(
-                  Math.ceil(animal.breedCooldown),
-                );
-            }
-          }
-        }
-      }
-
-      // Storage section — always safe to update
-      this._renderStorageBars(storageSection);
+    barnLimitLabel(pending) {
+      return pending ? '<span class="barn-limit pending" title="Space reserved for offspring">Breeding</span>' :
+        '<span class="barn-limit max">MAX</span>';
     }
 
-    _renderStorageBars(storageSection) {
-      const fs = this.farmState;
-      let storageHtml = "<h4>Storage</h4>";
-      for (const [type, def] of Object.entries(this.farmAnimalDefs)) {
-        const good = def.good;
-        const cap = this.getEffectiveStorageCap(good);
-        const current = Math.floor(fs.storage[good] || 0);
-        const pct = cap > 0 ? Math.min(100, (current / cap) * 100) : 0;
-        const isFull = current >= cap;
-
-        storageHtml += `
-          <div class="farm-storage-row">
-            <span class="farm-storage-label">${good}</span>
-            <div class="farm-storage-bar-wrap">
-              <div class="farm-storage-bar-fill ${isFull ? "full" : ""}" style="width:${pct}%"></div>
+    renderBarnDetail(grid, type, owned) {
+      this.captureAnimalRosterView(grid, type);
+      const def = this.farmAnimalDefs[type];
+      const places = this.barnOccupancy(type, owned);
+      const pending = places - owned.length;
+      const sections = {overview:"Overview", animals:"Animals", feed:"Feed", habitat:"Habitat"};
+      GameText.html(grid, `
+        <section class="barn-detail" data-type="${type}" aria-label="${def.name}">
+          <header>
+            <button class="farm-btn" data-back>‹ Barn</button>
+            <strong class="farm-animal-name">${def.name}</strong>
+            <span>${owned.length}${pending ? " (+" + pending + ")" : ""}/${barnCapacity}</span>
+            ${places < barnCapacity ? `<button class="farm-btn farm-btn-buy" data-buy="${type}" onclick="window._game.buyAnimal('${type}')">
+              <img src="img/donutMoney.webp" alt="" class="donut-money-icon" /><span></span></button>` : this.barnLimitLabel(pending)}
+          </header>
+          ${pending ? '<small class="barn-pending">Space reserved for offspring · ' + pending + '</small>' : ""}
+          <div class="barn-hero">
+            <div class="barn-portrait" aria-hidden="true">
+              <canvas width="160" height="112"></canvas>
+              <div><canvas width="128" height="32"></canvas></div>
             </div>
-            <span class="farm-storage-text">${current} / ${cap}</span>
+            <div class="barn-metrics">
+              <span>Production</span><b data-rate></b>
+              <span>Est. net if sold</span><b data-net></b>
+              <span>Feed</span><b data-plan></b>
+              <small data-bonuses></small>
+            </div>
           </div>
-        `;
+          <div class="barn-nav" role="group" aria-label="Manage">
+            ${Object.entries(sections).map(([id,name]) =>
+              `<button data-section="${id}" aria-controls="barn-${id}">${name}</button>`).join("")}
+          </div>
+          <div id="barn-overview" class="barn-page">
+            <div class="barn-stock"><span>Storage · ${def.good}</span><b data-stock></b>
+              <span class="farm-progress"><span class="farm-progress-bar"></span></span>
+            </div>
+            <div class="barn-price"><span data-unit></span><span data-reserved></span></div>
+            <div class="barn-sales">
+              <button class="farm-btn" data-surplus onclick="window._game.sellGoods('${def.good}',true)"></button>
+              <button class="farm-btn" data-all onclick="window._game.sellGoods('${def.good}')"></button>
+            </div>
+            <button class="farm-btn" data-stall onclick="window._game.habitatAction('${type}','pause')"></button>
+          </div>
+          <div id="barn-animals" class="barn-page"></div>
+          <div id="barn-feed" class="barn-page"></div>
+          <div id="barn-habitat" class="barn-page">
+            <ol class="barn-steps">
+              <li>Habitat · +25% output</li>
+              <li>Market stall · auto-sell surplus</li>
+              <li>Rare companion · +2% permanent building CpS</li>
+            </ol>
+            <div class="farm-habitat" data-habitat="${type}">
+              <div><strong></strong><small></small><progress></progress></div>
+              <button class="farm-btn" data-action="" onclick="window._game.habitatAction('${type}',this.dataset.action)"></button>
+              <button class="farm-btn" data-stall onclick="window._game.habitatAction('${type}','pause')"></button>
+            </div>
+          </div>
+        </section>`);
+      grid.querySelector("[data-back]").onclick = () => this.showBarnDetail(null);
+      for (const button of grid.querySelectorAll("[data-section]"))
+        button.onclick = () => {
+          this.selectBarnSection(grid, button.dataset.section);
+          this.updateFarmBarnTab();
+        };
+      this.selectBarnSection(grid, this.barnSection || "overview");
+    }
+
+    selectBarnSection(grid, section) {
+      this.barnSection = section;
+      const page = grid.querySelector("#barn-" + section);
+      const type = this.barnDetail;
+      if (!page.children.length && section === "animals") {
+        const owned = this.farmState.animals.filter(a => a.type === type);
+        GameText.html(page, this.renderHerdTraits(type, owned) + this.renderAnimalRoster(type, owned));
+        this.bindAnimalRoster(grid);
+      } else if (!page.children.length && section === "feed") {
+        GameText.html(page, this.renderFeedPlans(type, this.getFarmCount()) +
+          "<small>Feed cost and net direct-sale income in donuts per second at current rates, before withdrawals.</small>");
       }
-      GameText.html(storageSection, storageHtml);
+      for (const button of grid.querySelectorAll("[data-section]")) {
+        const active = button.dataset.section === section;
+        button.setAttribute("aria-pressed", String(active));
+        grid.querySelector("#barn-" + button.dataset.section).hidden = !active;
+      }
+    }
+
+    showBarnDetail(type, section = "overview") {
+      const grid = document.getElementById("farm-animal-grid");
+      const content = grid.closest(".farm-content");
+      const target = type || this.barnDetail;
+      if (!this.barnDetail) this.barnScroll = content.scrollTop;
+      this.barnDetail = type && this.farmState.animals.some(a => a.type === type) ? type : null;
+      this.barnSection = section;
+      this.leaderCandidate = null;
+      this.updateFarmBarnTab();
+      content.scrollTop = this.barnDetail ? 0 : this.barnScroll || 0;
+      if (this.barnDetail) {
+        grid.querySelector("[data-back]").focus({preventScroll:true});
+        return;
+      }
+      const block = grid.querySelector(`.farm-type-block[data-type="${target}"]`);
+      if (!block) return;
+      block.tabIndex = -1;
+      (block.querySelector(".barn-summary:enabled, [data-buy]:enabled") || block).focus({preventScroll:true});
+      const top = block.getBoundingClientRect().top - content.getBoundingClientRect().top;
+      if (top < 0 || top + block.offsetHeight > content.clientHeight) content.scrollTop += top;
+    }
+
+    drawBarnPortrait(portrait, type, level) {
+      if (portrait.dataset.level === String(level)) return;
+      portrait.dataset.level = level;
+      const [scene, animal] = portrait.querySelectorAll("canvas");
+      const ctx = scene.getContext("2d");
+      const design = this.farmState.decor;
+      ctx.save();
+      ctx.translate(-20, -40);
+      FarmLandscape.draw(ctx, design);
+      FarmHabitats.draw(ctx, type, 66, 120, level, scene.cloneNode().getContext("2d"),
+        design.houses[Object.keys(this.farmAnimalDefs).indexOf(type)]);
+      ctx.restore();
+      const sprite = animal.getContext("2d");
+      for (let i = 0; i < 4; i++) FarmAnimals.draw(sprite, type, 16 + i * 32, 31, -1, i * Math.PI / 2);
+    }
+
+    updateBarnDetail(grid, type, {animals, rate, cap}) {
+      const fs = this.farmState;
+      const good = this.farmAnimalDefs[type].good;
+      const status = this.habitatStatus(type, animals);
+      const price = this.getSellPrice(good);
+      const net = rate ? rate * price - this.getFeedCostPerSecond(type) : 0;
+      const show = (selector, value) => GameText.text(grid.querySelector(selector), value);
+      this.drawBarnPortrait(grid.querySelector(".barn-portrait"), type, status.level);
+      show("[data-rate]", rate ? (rate * 60).toFixed(1) + " " + good + "/min" : "Full · paused");
+      show("[data-net]", (Math.abs(net) < 100 ? Number(net.toFixed(2)) : this.formatNumber(net)) + " donuts/s");
+      show("[data-plan]", ({standard:"Standard feed", ration:"Ration", premium:"Premium"})[fs.feedPlans[type] || "standard"]);
+      const bonuses = [];
+      if (fs.companion === type) bonuses.push("Leading +" + (leaderMultiplier - 1) * 100 + "%");
+      if (status.level >= 1) bonuses.push("Habitat +25%");
+      const herd = this.herdProductionBonus(type, animals);
+      if (herd) bonuses.push("Herd " + this.formatFarmBonus(herd));
+      show("[data-bonuses]", bonuses.join(" · "));
+      if (this.barnSection === "overview") {
+        const stock = Math.floor(fs.storage[good]);
+        grid.querySelector("#barn-overview").classList.toggle("stock-full", stock >= cap);
+        show("[data-stock]", stock + "/" + cap);
+        grid.querySelector(".farm-progress-bar").style.width = Math.min(100, fs.storage[good] / cap * 100) + "%";
+        show("[data-unit]", "Sale price · " + this.formatNumber(price) + " donuts");
+        const reserved = stock - status.free;
+        show("[data-reserved]", reserved ? "Reserved · " + reserved : "");
+        grid.querySelector("[data-surplus]").hidden = !reserved;
+        for (const [selector,label,qty] of [["[data-surplus]","Sell surplus",status.free],["[data-all]","Sell All",stock]]) {
+          const button = grid.querySelector(selector);
+          button.disabled = !qty;
+          GameText.text(button, label + (qty ? " · " + this.formatNumber(price * qty) : ""));
+        }
+        this.updateStallButton(grid.querySelector("#barn-overview [data-stall]"), type);
+      } else if (this.barnSection === "habitat") {
+        this.updateHabitatPanel(grid.querySelector("[data-habitat]"), type, status);
+        grid.querySelectorAll(".barn-steps li").forEach((step, index) => {
+          step.classList.toggle("complete", index < status.level);
+          step.classList.toggle("current", index === status.level);
+        });
+      }
+      grid.querySelector('[data-section="habitat"]').classList.toggle("ready", status.level < 3 && status.ready);
+      const buy = grid.querySelector("[data-buy]");
+      if (buy) this.updateBarnBuy(buy, type);
+      if (this.barnSection === "feed") {
+        for (const el of grid.querySelectorAll("[data-feed-cost]")) {
+          const plan = el.dataset.feedCost;
+          const selected = String(plan === (fs.feedPlans[type] || "standard"));
+          const button = el.closest("button");
+          if (button.getAttribute("aria-pressed") !== selected) button.setAttribute("aria-pressed", selected);
+          GameText.text(el, this.feedPriceLabel(type, plan, animals, cap, price));
+        }
+      }
+      if (this.barnSection === "animals") {
+        for (const timer of grid.querySelectorAll("[data-cooldown]:not([hidden])")) {
+          const id = timer.closest("[data-animal-id]").dataset.animalId;
+          const animal = animals.find(a => a.id === id);
+          timer.hidden = !animal?.breedCooldown;
+          if (!timer.hidden) GameText.text(timer, this.formatDuration(Math.ceil(animal.breedCooldown)));
+        }
+      }
+    }
+
+    updateBarnBuy(button, type) {
+      const cost = this.getAnimalCost(type);
+      button.disabled = this.donutCount < cost;
+      GameText.text(button.querySelector("span"), this.formatNumber(cost));
+      GameText.attr(button, "aria-label", "Buy " + this.farmAnimalDefs[type].name + " · " + this.formatNumber(cost) + " donuts");
+    }
+
+    _partialUpdateBarnTab(grid, output) {
+      const fs = this.farmState;
+      for (const block of grid.children) {
+        const type = block.dataset.type;
+        const def = this.farmAnimalDefs[type];
+        const good = def.good;
+        const {cap, rate} = output[type];
+        const stock = fs.storage[good];
+        const full = stock >= cap;
+        block.classList.toggle("stock-full", full);
+        GameText.text(block.querySelector("[data-stock]"), Math.floor(stock) + "/" + cap);
+        block.querySelector(".farm-progress-bar").style.width = Math.min(100, stock / cap * 100) + "%";
+        GameText.text(block.querySelector(".barn-rate"), full ? "Full · paused" :
+          (rate * 60).toFixed(1) + "/min");
+        const manage = block.querySelector(".barn-manage");
+        if (manage) {
+          const habitat = fs.habitats[type];
+          const ready = habitat.level < 3 && this.habitatStatus(type, output[type].animals).ready;
+          manage.classList.toggle("ready", ready);
+          GameText.text(manage.firstElementChild, ready ? (habitat.level === 2 ? "Discover" : "Upgrade") : "Manage");
+        }
+        const buy = block.querySelector("[data-buy]");
+        if (buy) this.updateBarnBuy(buy, type);
+      }
     }
 
     _forceBarnFullRender() {
       const grid = document.getElementById("farm-animal-grid");
       // Preserve invalidation for the next open without rebuilding hidden markup.
       if (grid) delete grid.dataset.rosterSignature;
-      if (!this.isFarmPanelOpen()) return;
-      if (grid) grid.innerHTML = "";
+      if (!this.isFarmPanelOpen() || this.farmActiveTab !== "barn") return;
       this.updateFarmBarnTab();
     }
 
-    toggleAnimalRoster(type) {
-      if (!this._expandedAnimalTypes) this._expandedAnimalTypes = {};
-      this._expandedAnimalTypes[type] = !this._expandedAnimalTypes[type];
-      this._forceBarnFullRender();
+    captureAnimalRosterView(grid, type) {
+      const previous = grid.querySelector(".farm-roster[data-roster-type]");
+      this._animalRosterView = null;
+      if (previous?.dataset.rosterType !== type || this.barnSection !== "animals") return;
+      const active = previous.contains(document.activeElement) ? document.activeElement : null;
+      this._animalRosterView = {
+        type,
+        scrollTop: previous.closest(".farm-content")?.scrollTop ?? 0,
+        field: active?.dataset.rosterField,
+        flag: active?.dataset.animalFlag,
+        animalId: active?.closest(".farm-roster-row")?.dataset.animalId,
+        selection: active?.matches("[data-roster-search]")
+          ? [active.selectionStart, active.selectionEnd, active.selectionDirection]
+          : null,
+      };
     }
 
     renderAnimalRoster(type, animals) {
       if (!animals || animals.length === 0) return "";
-      let html = '<div class="farm-roster">';
+      const rarities = ["common", "rare", "epic"];
+      const traitDefs = new Map(this.farmTraitDefs.map(def => [def.id, def]));
+      let html = `
+        <div class="farm-roster" data-roster-type="${type}">
+          <div class="farm-roster-controls">
+            <input type="text" data-roster-search data-roster-field="search" aria-label="Search animals" placeholder="Search animals" autocomplete="off">
+            <select data-roster-sort data-roster-field="sort" aria-label="Sort animals">
+              <option value="acquired">Order added</option>
+              <option value="name">Name</option>
+              <option value="rarity">Rarity</option>
+              <option value="production">Production</option>
+            </select>
+            <select data-roster-rarity data-roster-field="rarity" aria-label="Filter by rarity">
+              <option value="all">All rarities</option>
+              <option value="common">Common</option>
+              <option value="rare">Rare</option>
+              <option value="epic">Epic</option>
+            </select>
+          </div>
+          <div class="farm-roster-filters">
+            <button type="button" class="farm-btn farm-btn-small" data-roster-filter="favorite" data-roster-field="favorite" aria-pressed="false">Favorites</button>
+            <button type="button" class="farm-btn farm-btn-small" data-roster-filter="locked" data-roster-field="locked" aria-pressed="false">Locked</button>
+            <button type="button" class="farm-btn farm-btn-small" data-roster-reset data-roster-field="reset">Reset filters</button>
+          </div>
+          <div class="farm-roster-list">`;
       for (const animal of animals) {
-        const tdef = this.farmAnimalDefs[type];
-        const cooldownLeft =
-          animal.breedCooldown > 0 ? Math.ceil(animal.breedCooldown) : 0;
-        const variantDef = animal.variant
-          ? this.farmVariants && this.farmVariants[type]
-            ? this.farmVariants[type].find((v) => v.name === animal.variant)
-            : null
-          : null;
+        const name = animal.name || this.farmAnimalDefs[type].name + " #" + animal.id.split("_").pop();
+        const cooldownLeft = Math.ceil(animal.breedCooldown || 0);
+        const variantDef = this.farmVariants[type]?.find(v => v.name === animal.variant);
+        const traits = animal.traits.map(id => traitDefs.get(id)).filter(Boolean);
+        const rarity = Math.max(0, ...traits.map(trait => rarities.indexOf(trait.rarity)));
+        const production = this.animalProductionBonus(animal, animals.length);
+        const breeding = this.isAnimalBreeding(animal.id);
+        const releaseHint = animal.locked ? "Unlock this animal before releasing it." : breeding ? "This animal is breeding." : "Release";
 
         html += `
-          <div class="farm-roster-row" data-animal-id="${animal.id}">
-            <div class="farm-roster-name-wrap">
-              <span class="farm-roster-name" onclick="window._game.startRenameAnimal('${animal.id}')" title="Click to rename">${escapeHTML(animal.name || "") || tdef.name + " #" + animal.id.split("_").pop()}</span>
-              ${animal.variant ? `<span class="farm-variant-tag" title="${variantDef ? variantDef.name + ": " + this.getVariantDescription(variantDef) : animal.variant}">${animal.variant}</span>` : ""}
-              ${animal.passport ? `<span class="farm-passport-tag" title="${animal.passport}">${animal.passport}</span>` : ""}
-              ${cooldownLeft > 0 ? `<span class="farm-cooldown-tag">${this.formatDuration(cooldownLeft)}</span>` : ""}
-              ${this.isAnimalBreeding(animal.id) ? '<span class="farm-cooldown-tag">Breeding</span>' : ""}
+          <div class="farm-roster-row" data-animal-id="${escapeHTML(animal.id)}" data-roster-rank="${rarities[rarity]}" data-roster-production="${production}">
+            <div class="farm-roster-info">
+              <div class="farm-roster-name-wrap">
+                <button type="button" class="farm-roster-name" data-animal-rename title="Click to rename">${escapeHTML(name)}</button>
+                ${animal.variant ? `<span class="farm-variant-tag" title="${escapeHTML(variantDef ? variantDef.name + ": " + this.getVariantDescription(variantDef) : animal.variant)}">${escapeHTML(animal.variant)}</span>` : ""}
+                ${animal.passport ? `<span class="farm-passport-tag" title="${escapeHTML(animal.passport)}">${escapeHTML(animal.passport)}</span>` : ""}
+                ${cooldownLeft > 0 ? `<span class="farm-cooldown-tag" data-cooldown>${this.formatDuration(cooldownLeft)}</span>` : ""}
+                ${breeding ? '<span class="farm-cooldown-tag">Breeding</span>' : ""}
+              </div>
+              <div class="farm-roster-traits">
+                ${traits.length ? traits.map(trait =>
+                  `<span class="farm-trait-badge ${trait.rarity}" title="${escapeHTML(trait.name + ": " + this.getTraitDescription(trait))}">${trait.name}</span>`
+                ).join("") : '<span class="farm-roster-no-traits">No traits</span>'}
+              </div>
+              ${this.renderAnimalContribution(animal, animals.length)}
             </div>
-            <div class="farm-roster-traits">
-              ${
-                animal.traits.length > 0
-                  ? animal.traits
-                      .map((t) => {
-                        const td = this.farmTraitDefs.find((d) => d.id === t);
-                        return td
-                          ? `<span class="farm-trait-badge ${td.rarity}" title="${td.name}: ${this.getTraitDescription(td)}">${td.name}</span>`
-                          : "";
-                      })
-                      .join("")
-                  : '<span class="farm-roster-no-traits">No traits</span>'
-              }
+            <div class="farm-roster-actions">
+              <button type="button" class="farm-btn farm-btn-small" data-animal-flag="favorite" aria-pressed="${!!animal.favorite}" aria-label="Favorite" title="Favorite"><span aria-hidden="true">★</span></button>
+              <button type="button" class="farm-btn farm-btn-small" data-animal-flag="locked" aria-pressed="${!!animal.locked}" aria-label="Lock" title="Lock"><span class="farm-roster-lock" aria-hidden="true"></span></button>
+              <button type="button" class="farm-btn farm-btn-small" data-animal-release data-breeding="${breeding}" title="${releaseHint}" ${breeding || animal.locked ? "disabled" : ""}>Release</button>
             </div>
-            <button class="farm-btn farm-btn-small" onclick="window._game.releaseAnimal('${animal.id}')" ${this.isAnimalBreeding(animal.id) ? "disabled" : ""}>Release</button>
-          </div>
-        `;
+          </div>`;
       }
-      html += "</div>";
-      return html;
+      return html + '</div><p class="farm-roster-empty" data-roster-empty role="status" hidden>No animals match these filters.</p></div>';
+    }
+
+    bindAnimalRoster(grid) {
+      const roster = grid.querySelector(".farm-roster[data-roster-type]");
+      if (!roster) return;
+      const defaults = {search: "", sort: "acquired", rarity: "all", favorite: false, locked: false};
+      const preferences = this._animalRosterPreferences ??= new Map();
+      const type = roster.dataset.rosterType;
+      if (!preferences.has(type)) preferences.set(type, {...defaults});
+      const state = preferences.get(type);
+      const list = roster.querySelector(".farm-roster-list");
+      const rows = [...list.children];
+      const search = roster.querySelector("[data-roster-search]");
+      const sort = roster.querySelector("[data-roster-sort]");
+      const rarity = roster.querySelector("[data-roster-rarity]");
+      const filters = [...roster.querySelectorAll("[data-roster-filter]")];
+      const empty = roster.querySelector("[data-roster-empty]");
+      const reset = roster.querySelector("[data-roster-reset]");
+      const ranks = {common: 0, rare: 1, epic: 2};
+      const normalize = value => value.toLocaleLowerCase(GameText.language).normalize("NFD").replace(/\p{Diacritic}/gu, "");
+      const getName = row => row.querySelector(".farm-roster-name")?.textContent ||
+        row.querySelector(".farm-rename-input")?.value || "";
+      const updateVisibility = () => {
+        const query = normalize(state.search.trim());
+        let visible = 0;
+        for (const row of rows) {
+          const matchesQuery = !query || normalize([
+            getName(row),
+            ...Array.from(row.querySelectorAll(".farm-variant-tag, .farm-passport-tag, .farm-trait-badge"), el => el.textContent),
+          ].join(" ")).includes(query);
+          row.hidden = !matchesQuery ||
+            (state.rarity !== "all" && row.dataset.rosterRank !== state.rarity) ||
+            filters.some(button => state[button.dataset.rosterFilter] &&
+              row.querySelector(`[data-animal-flag="${button.dataset.rosterFilter}"]`).getAttribute("aria-pressed") !== "true");
+          if (!row.hidden) visible++;
+        }
+        empty.hidden = visible > 0;
+        reset.disabled = !state.search && state.rarity === "all" && !state.favorite && !state.locked;
+      };
+      const sortRows = () => {
+        const collator = new Intl.Collator(GameText.language, {numeric: true, sensitivity: "base"});
+        const compare = {
+          name: (a, b) => collator.compare(getName(a), getName(b)),
+          rarity: (a, b) => ranks[b.dataset.rosterRank] - ranks[a.dataset.rosterRank],
+          production: (a, b) => Number(b.dataset.rosterProduction) - Number(a.dataset.rosterProduction),
+        };
+        const ordered = compare[state.sort] ? [...rows].sort(compare[state.sort]) : rows;
+        for (const [index, row] of ordered.entries()) {
+          if (list.children[index] !== row) list.insertBefore(row, list.children[index]);
+        }
+      };
+      search.value = state.search;
+      sort.value = state.sort;
+      rarity.value = state.rarity;
+      for (const button of filters) button.setAttribute("aria-pressed", String(state[button.dataset.rosterFilter]));
+      search.oninput = () => { state.search = search.value; updateVisibility(); };
+      sort.onchange = () => { state.sort = sort.value; sortRows(); };
+      rarity.onchange = () => { state.rarity = rarity.value; updateVisibility(); };
+      reset.onclick = () => {
+        state.search = search.value = defaults.search;
+        state.rarity = rarity.value = defaults.rarity;
+        for (const button of filters) {
+          state[button.dataset.rosterFilter] = false;
+          button.setAttribute("aria-pressed", "false");
+        }
+        search.focus({preventScroll: true});
+        updateVisibility();
+      };
+      roster.onclick = event => {
+        const button = event.target.closest("button");
+        if (!button || button.disabled) return;
+        const filter = button.dataset.rosterFilter;
+        if (filter) {
+          state[filter] = !state[filter];
+          button.setAttribute("aria-pressed", String(state[filter]));
+          updateVisibility();
+          return;
+        }
+        const row = button.closest(".farm-roster-row");
+        if (!row) return;
+        const id = row.dataset.animalId;
+        if (button.hasAttribute("data-animal-rename")) {
+          this.startRenameAnimal(id);
+          return;
+        }
+        if (button.hasAttribute("data-animal-release")) {
+          this.releaseAnimal(id);
+          return;
+        }
+        const key = button.dataset.animalFlag;
+        if (!key) return;
+        if (!this.setAnimalFlag(id, key) || !roster.isConnected) return;
+        const animal = this.farmState.animals.find(entry => entry.id === id);
+        button.setAttribute("aria-pressed", String(!!animal[key]));
+        if (key === "locked") {
+          const release = row.querySelector("[data-animal-release]");
+          const breeding = release.dataset.breeding === "true";
+          release.disabled = animal.locked || breeding;
+          GameText.attr(release, "title", animal.locked ? "Unlock this animal before releasing it." :
+            breeding ? "This animal is breeding." : "Release");
+        }
+        const hadFocus = document.activeElement === button;
+        updateVisibility();
+        if (row.hidden && hadFocus) roster.querySelector(`[data-roster-filter="${key}"]`).focus({preventScroll: true});
+      };
+      sortRows();
+      updateVisibility();
+      const view = this._animalRosterView;
+      this._animalRosterView = null;
+      if (view?.type === type) {
+        const content = roster.closest(".farm-content");
+        if (content) content.scrollTop = view.scrollTop;
+        const field = view.field ? roster.querySelector(`[data-roster-field="${view.field}"]`) : null;
+        const flag = view.flag ? rows.find(row => row.dataset.animalId === view.animalId && !row.hidden)
+          ?.querySelector(`[data-animal-flag="${view.flag}"]`) : null;
+        (field || flag)?.focus({preventScroll: true});
+        if (view.selection) search.setSelectionRange(...view.selection);
+      }
     }
 
     startRenameAnimal(animalId) {
       const animal = this.farmState.animals.find((a) => a.id === animalId);
       if (!animal) return;
       const row = document.querySelector(
-        `.farm-roster-row[data-animal-id="${animalId}"]`,
+        `.farm-roster-row[data-animal-id="${CSS.escape(animalId)}"]`,
       );
       if (!row) return;
       const nameEl = row.querySelector(".farm-roster-name");
       if (!nameEl) return;
-      const currentName = escapeHTML(animal.name || animal.id);
-      nameEl.outerHTML = `<input class="farm-rename-input" type="text" value="${currentName}" maxlength="20" onblur="window._game.finishRenameAnimal('${animalId}',this.value)" onkeydown="if(event.key==='Enter')this.blur()" />`;
-      const input = row.querySelector(".farm-rename-input");
-      if (input) {
-        input.focus();
-        input.select();
-      }
+      const input = document.createElement("input");
+      input.className = "farm-rename-input";
+      input.type = "text";
+      input.value = animal.name || animal.id;
+      input.maxLength = 20;
+      GameText.attr(input, "aria-label", "Name");
+      input.onblur = () => this.finishRenameAnimal(animalId, input.value);
+      input.onkeydown = event => {
+        if (event.key === "Enter") input.blur();
+      };
+      nameEl.replaceWith(input);
+      input.focus();
+      input.select();
     }
 
     finishRenameAnimal(animalId, newName) {
@@ -5301,6 +5630,101 @@
           "% buff duration",
       };
       return descs[e.type] || "";
+    }
+
+    formatFarmBonus(value) {
+      return (value >= 0 ? "+" : "") + GameText.formats.short.format(value * 100) + "%";
+    }
+
+    renderAnimalContribution(animal, sameCount) {
+      const bonus = this.animalProductionBonus(animal, sameCount);
+      if (!bonus) return "";
+      return `<div class="farm-animal-contribution">
+        <span>Animal production bonus <b>${this.formatFarmBonus(bonus)}</b></span>
+        <span>Herd share <b>${this.formatFarmBonus(bonus / sameCount)}</b></span>
+      </div>`;
+    }
+
+    renderHerdTraits(type, animals) {
+      if (!animals.length) return "";
+      const sources = new Map();
+      const addSource = (definition, kind, production, sale) => {
+        let entry = sources.get(definition);
+        if (!entry) {
+          entry = { definition, kind, count: 0, production: 0, sale: 0 };
+          sources.set(definition, entry);
+        }
+        entry.count++;
+        entry.production += production;
+        entry.sale += sale;
+      };
+      for (const animal of animals) {
+        for (const id of animal.traits) {
+          const trait = this.farmTraitDefs.find((definition) => definition.id === id);
+          if (trait) addSource(trait, "", this.traitProductionBonus(trait.effect, animals.length),
+            this.traitSellPriceBonus(trait.effect));
+        }
+        const variant = this.animalVariantDefinition(animal);
+        if (variant) addSource(variant, "Variant", variant.effect.prodSpeed || 0, variant.effect.sellPrice || 0);
+        const passport = this.farmPassports.find((definition) => definition.id === animal.passport);
+        if (passport) addSource(passport, "Passport", this.passportProductionBonus(passport.id),
+          this.passportSellPriceBonus(passport.id));
+      }
+
+      const ranges = {
+        careBonus: "Once per farm",
+        careWindowDuration: "Once per farm",
+        crateChance: "Once per farm",
+        contractReq: "Once per farm",
+        contractStar: "Once per farm",
+        mentorTrait: "Once per breeding pair",
+        bonusGood: "Once per herd",
+        storageCap: "Once per herd",
+      };
+      const rows = [...sources.values()].map(({ definition, kind, count, production, sale }) => {
+        const effect = definition.effect;
+        const details = [];
+        if (effect.type === "socialProd" || production) {
+          details.push("Herd production " + this.formatFarmBonus(production / animals.length));
+        }
+        if (sale) details.push("Sale price " + this.formatFarmBonus(sale / animals.length));
+        if (!details.length && !kind) {
+          if (effect.type === "feedCost")
+            details.push(this.formatFarmBonus(effect.value * count) + " feed cost before shared cap");
+          else if (effect.type === "mentorTrait") details.push("+1 offspring trait slot");
+          else details.push(this.getTraitDescription(definition));
+          if (ranges[effect.type]) details.push(ranges[effect.type]);
+        }
+        if (kind === "Variant" && effect.traitSlot) details.push(this.getVariantDescription(definition));
+        if (kind === "Passport") {
+          if (effect.breedCooldown) details.push(this.formatFarmBonus(effect.breedCooldown) + " breed cooldown");
+          if (effect.contractContrib) details.push("Contract donuts for this good " +
+            this.formatFarmBonus(effect.contractContrib), "Once per herd");
+          if (effect.inheritBest) details.push("Offspring inherit the parent's best trait");
+        }
+        const name = escapeHTML(definition.name);
+        const badge = definition.rarity ? `farm-trait-badge ${definition.rarity}` :
+          kind === "Variant" ? "farm-variant-tag" : "farm-passport-tag";
+        const social = effect.type === "socialProd";
+        if (social) details.push(
+          this.formatFarmBonus(effect.value) + " per other animal of this type",
+          "Max " + this.formatFarmBonus(effect.max),
+        );
+        return `<div class="farm-herd-trait">
+          <span class="${badge}">${name}</span><b>×${count}</b>
+          <span>${details.map(escapeHTML).join(" · ")}</span>
+        </div>`;
+      });
+
+      const feedDiscount = this.herdFeedDiscount(animals);
+      return `<details class="farm-herd-traits">
+        <summary class="farm-herd-production">Herd production bonus
+          <strong>${this.formatFarmBonus(this.herdProductionBonus(type, animals))}</strong>
+        </summary>
+        <small>Production and sale bonuses are averaged across the herd.</small>
+        ${feedDiscount ? `<small>Paid feed cost <b>${this.formatFarmBonus(feedDiscount)}</b> · Up to 50% off</small>` : ""}
+        ${rows.length ? `<div class="farm-herd-trait-list">${rows.join("")}</div>` : ""}
+      </details>`;
     }
 
     updateFarmBreedingTabSmart() {
@@ -5690,25 +6114,35 @@
       }
     }
 
-    farmRate(type, plan = this.farmState.feedPlans[type]) {
+    farmRate(type, plan = this.farmState.feedPlans[type], leader = this.farmState.companion,
+      animals = this.farmState.animals.filter(a => a.type === type),
+      cap = this.getEffectiveStorageCap(this.farmAnimalDefs[type].good, animals)) {
       const def = this.farmAnimalDefs[type];
-      const count = this.farmState.animals.filter(a => a.type === type).length;
-      if (!count || this.farmState.storage[def.good] >= this.getEffectiveStorageCap(def.good)) return 0;
-      return count * this.getProductionModifier(type, true, plan) / def.prodInterval;
+      if (!animals.length || this.farmState.storage[def.good] >= cap) return 0;
+      return animals.length * this.getProductionModifier(type, true, plan, leader, animals) / def.prodInterval;
     }
 
-    updateFarmKPIs() {
+    farmOutput() {
+      const output = {};
+      for (const type of Object.keys(this.farmAnimalDefs)) output[type] = {animals: []};
+      for (const animal of this.farmState.animals) output[animal.type].animals.push(animal);
+      for (const [type, herd] of Object.entries(output)) {
+        const good = this.farmAnimalDefs[type].good;
+        herd.cap = this.getEffectiveStorageCap(good, herd.animals);
+        herd.rate = this.farmRate(type, this.farmState.feedPlans[type], this.farmState.companion, herd.animals, herd.cap);
+      }
+      return output;
+    }
+
+    updateFarmKPIs(output) {
       const fs = this.farmState;
       const outputEl = document.getElementById("farm-kpi-output");
       const storageEl = document.getElementById("farm-kpi-storage");
       const careEl = document.getElementById("farm-kpi-care");
 
-      const types = [...new Set(fs.animals.map(a => a.type))];
-      const total = types.reduce((sum, type) => sum + this.farmRate(type), 0);
-      const full = types.filter(type => {
-        const good = this.farmAnimalDefs[type].good;
-        return fs.storage[good] >= this.getEffectiveStorageCap(good);
-      }).length;
+      const types = Object.keys(output).filter(type => output[type].animals.length);
+      const total = types.reduce((sum, type) => sum + output[type].rate, 0);
+      const full = types.filter(type => fs.storage[this.farmAnimalDefs[type].good] >= output[type].cap).length;
       if (outputEl) setTextIfChanged(outputEl, (total * 60).toFixed(1) + "/min");
       if (storageEl) setTextIfChanged(storageEl, types.length ? `${full}/${types.length} full` : "No animals");
 
@@ -5753,7 +6187,7 @@
           this.getFarmCount() < Math.max(def.unlockFC, unlock[plan])) return false;
       if (this.farmState.feedPlans[animalType] === plan) return;
       this.farmState.feedPlans[animalType] = plan;
-      this._forceBarnFullRender();
+      if (this.farmActiveTab === "barn") this.updateFarmDisplay();
       this.updateDisplay(!this._settlingTime);
       this.requestSave();
     }
@@ -5780,6 +6214,8 @@
     }
 
     selectFarmTab(tabName) {
+      this.leaderCandidate = null;
+      this.barnDetail = null;
       this.farmActiveTab = tabName;
       if (tabName !== "overview") this.farmOverview?.stop();
       for (const tab of document.querySelectorAll(".farm-tab")) {
@@ -7006,6 +7442,7 @@
     }
 
     openPanel(type) {
+      this.leaderCandidate = null;
       this.farmOverview?.stop();
       if (panelHints[type]) this.clearPanelHint(type);
       clearTimeout(this.panelCloseTimer);
@@ -7050,6 +7487,7 @@
     }
 
     closePanel() {
+      this.leaderCandidate = null;
       this.farmOverview?.stop();
       if (this.footerContainer.classList.contains("visible")) this.sounds.play("close");
       // Tüm panelleri gizle
@@ -7370,7 +7808,8 @@
       this.updateFarmCareDisplay();
       this.farmNextAnimalId = 1;
       this._breedSelection = {};
-      this._expandedAnimalTypes = {};
+      this.barnDetail = null;
+      this._animalRosterPreferences?.clear();
       const barn = document.getElementById("farm-animal-grid");
       if (barn) barn.innerHTML = "";
       const breeding = document.getElementById("farm-breeding-slots");
@@ -9466,6 +9905,8 @@
           name: string,
           variant: nullable(string),
           passport: nullable(string),
+          favorite: boolean,
+          locked: boolean,
           breedCooldown: count,
           productionTimer: count,
         });

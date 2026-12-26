@@ -155,8 +155,9 @@ const root = path.resolve(__dirname, "..");
       assert.match(text, /\/min/, type);
       assert(await panel.evaluate(el => el.scrollWidth <= el.clientWidth), type + " overflow");
       await detail.locator("[data-manage]").press("Enter");
-      const block = page.locator(`.farm-type-block[data-type="${type}"]`);
+      const block = page.locator(`.barn-detail[data-type="${type}"]`);
       assert(await block.evaluate(el => el.contains(document.activeElement)), type + " focus");
+      assert(await block.locator("#barn-overview").isVisible(), type + " management");
       await page.click('.farm-tab[data-tab="overview"]');
     }
     await page.emulateMedia({reducedMotion:"reduce"});
@@ -193,6 +194,51 @@ const root = path.resolve(__dirname, "..");
     assert(await page.isVisible("#pasture-detail"));
     await page.click('.farm-tab[data-tab="barn"]');
     assert(await page.evaluate(() => !_game.farmOverview.animation));
+    const grid = page.locator("#farm-animal-grid");
+    assert.equal(await grid.locator(".barn-limit").count(), 5);
+    assert.deepEqual(await grid.locator(".barn-limit").allTextContents(), Array(5).fill("MAX"));
+    assert.equal(await grid.locator("[data-buy], .farm-feed-btn").count(), 0);
+    assert.equal(await grid.locator("[data-stock]").count(), 5);
+    for (const width of [1366, 320]) {
+      await page.setViewportSize({width, height:768});
+      assert(await grid.evaluate(el => el.scrollWidth <= el.clientWidth && el.offsetHeight < 340));
+    }
+    const summaries = grid.locator(".barn-summary");
+    await summaries.first().click();
+    assert.equal(await grid.locator(".farm-type-block").count(), 0);
+    for (const section of ["feed","habitat","animals","overview"]) {
+      await grid.locator(`[data-section="${section}"]`).click();
+      assert(await grid.locator("#barn-" + section).isVisible());
+      assert.equal(await grid.locator(".barn-page:visible").count(), 1);
+      assert(await grid.evaluate(el => el.scrollWidth <= el.clientWidth));
+      if (section === "animals") assert.equal(await grid.locator(".farm-roster-row").count(), 20);
+      if (section === "feed") {
+        await grid.locator(".farm-feed-btn").last().click();
+        assert.equal(await page.evaluate(() => _game.farmState.feedPlans.chicken), "premium");
+        assert(await grid.locator("#barn-feed").isVisible());
+      }
+    }
+    await page.evaluate(() => {
+      // Isolate reserve handling from random Generous refunds and production ticks.
+      for (const animal of _game.farmState.animals)
+        if (animal.type === "chicken") animal.traits = [];
+      _game.network.state.pin = "egg";
+      _game.farmState.storage.egg = 6;
+      _game.farmState.habitats.chicken.paused = true;
+      _game.updateFarmDisplay();
+    });
+    assert(await grid.locator("[data-surplus]").isEnabled());
+    assert.equal(await page.evaluate(() => {
+      document.querySelector("#barn-overview [data-surplus]").click();
+      return Math.floor(_game.farmState.storage.egg);
+    }), 1);
+    assert(await grid.locator("[data-surplus]").isDisabled());
+    await grid.locator("[data-back]").click();
+    assert(await summaries.first().evaluate(el => el === document.activeElement));
+    await summaries.nth(1).click();
+    assert(await grid.locator('.barn-detail[data-type="cow"]').isVisible());
+    await grid.locator("[data-back]").click();
+    assert.equal(await grid.locator(".barn-detail").count(), 0);
     await page.evaluate(() => { _game.closePanel(); _game.openPanel("farm"); });
     assert(await page.isVisible("#farm-scene"));
     assert.equal(await actors.count(), 15);

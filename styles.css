@@ -2577,7 +2577,7 @@ h3::after {
   border-radius: 10px;
   background: linear-gradient(110deg, #fccb7214, #ce93d814);
 }
-#farm-sanctuary > div:first-child { flex: 1 1 230px; }
+#farm-sanctuary .sanctuary-summary { flex: 1 1 230px; }
 #farm-sanctuary strong, .farm-habitat strong {
   display: block;
   color: #fccb72;
@@ -2590,10 +2590,11 @@ h3::after {
   font-size: .68rem;
   line-height: 1.4;
 }
-.farm-companions { display: flex; gap: 5px; }
+.farm-companions { display: flex; gap: 7px; margin-inline: auto; }
 .farm-companions button {
-  width: 34px;
-  height: 34px;
+  position: relative;
+  width: 40px;
+  height: 40px;
   padding: 3px;
   border-radius: 50%;
   border: 1px solid #ce93d8;
@@ -2606,6 +2607,43 @@ h3::after {
   border: 2px solid #fccb72;
   box-shadow: 0 0 8px #fccb7266;
 }
+.farm-companions button[aria-pressed=true]::after {
+  content: "";
+  position: absolute;
+  width: 15px;
+  height: 10px;
+  top: -5px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #ffda7a;
+  clip-path: polygon(0 5%, 30% 43%, 50% 0, 70% 43%, 100% 5%, 85% 100%, 15% 100%);
+}
+#farm-sanctuary [hidden] { display: none; }
+.farm-companions button[aria-expanded=true] {
+  outline: 2px solid #b4e7a5;
+  outline-offset: 1px;
+}
+#leader-preview {
+  flex: 1 0 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid #fccb7245;
+  font-variant-numeric: tabular-nums;
+}
+#leader-preview > div:first-child { text-align: left; }
+#leader-preview [data-next-rate] { color: #b4e7a5; }
+.leader-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+#leader-preview .farm-btn { font-family: inherit; min-height: 36px; }
+@media (max-width: 560px) {
+  #leader-preview > div:first-child { text-align: center; width: 100%; }
+  .leader-actions { justify-content: center; width: 100%; }
+}
+#leader-preview [data-confirm] { color: #242311; background: #b6df87; }
+.farm-habitat[data-level="3"] > div { grid-column: 1 / -1; }
 .farm-habitat {
   grid-column: 1 / -1;
   display: grid;
@@ -2630,69 +2668,271 @@ h3::after {
   .farm-habitat { grid-template-columns: 1fr; }
 }
 
-/* Barn layout */
-.farm-barn-layout {
-  display: grid;
-  grid-template-columns: 1.2fr 0.8fr;
-  gap: 8px;
-}
-
-/* Animal grid */
+/* Barn list and species management */
 .farm-animal-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  gap: 5px;
+  container-type: inline-size;
 }
-
+.farm-type-block {
+  border: 1px solid #ffebb61c;
+  border-radius: 10px;
+  background: #ffebb60a;
+  overflow: hidden;
+}
 .farm-animal-card {
   display: grid;
-  grid-template-columns: 42px 1fr auto;
+  grid-template-columns: minmax(0,1fr) 112px;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px;
-  background: rgba(255, 234, 182, 0.04);
-  border: 1px solid rgba(255, 234, 182, 0.08);
-  border-radius: 10px;
-  transition: all 0.15s ease;
+  padding-right: 10px;
 }
-
-.farm-animal-card:hover {
-  background: rgba(252, 203, 114, 0.08);
-  border-color: rgba(252, 203, 114, 0.2);
+.farm-animal-card.locked { opacity: .63; }
+.barn-summary {
+  display: grid;
+  grid-template-columns: 38px 1.15fr 1.3fr .8fr .85fr;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 7px 10px;
+  background: transparent;
+  border: 0;
+  border-radius: 9px;
+  color: #ffeab6;
+  font: inherit;
+  font-size: .73rem;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
 }
-
-.farm-animal-card.locked {
-  opacity: 0.4;
-  pointer-events: none;
-}
-
+.barn-summary:enabled { cursor: pointer; }
+.barn-summary:enabled:hover { background: #fccb7214; }
+.barn-summary:focus-visible { outline: 2px solid #ffdf97; outline-offset: -2px; }
 .farm-animal-icon {
   width: 38px;
   height: 38px;
+  object-fit: contain;
   border-radius: 8px;
-  border: 1px solid rgba(255, 234, 182, 0.15);
-  background: rgba(252, 203, 114, 0.06);
-  flex-shrink: 0;
+  background: #fccb7210;
 }
-
-.farm-animal-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+.barn-species { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px; }
+.farm-animal-name { font-size: .82rem; }
+.farm-animal-count { color: #dec69f; }
+.barn-stock {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 2px 6px;
+  color: #e7cda5;
+}
+.barn-stock .farm-progress { grid-column: 1 / -1; margin: 0; height: 5px; }
+.barn-stock .farm-progress-bar { display: block; }
+.barn-rate { color: #b6e695; text-align: right; }
+.stock-full .barn-rate, .stock-full .barn-stock b { color: #ffb79b; }
+.stock-full .farm-progress-bar { background: #ef906b; }
+.barn-manage { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.barn-manage.ready { color: #ffcf69; }
+.barn-manage::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+.barn-limit { font-size: .7rem; color: #ffd888; text-align: center; }
+.barn-limit.max, .barn-limit.pending {
+  justify-self: center;
+  font-weight: 700;
+  letter-spacing: .03em;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: #ffce6814;
+  border: 1px solid #ffce6840;
+}
+.barn-limit.pending { color: #dec1f7; border-color: #dfabf44a; background: #ad72cd1c; }
+.barn-detail header .barn-limit { margin-left: auto; }
+.barn-pending { color: #dec1f7; text-align: left; }
+.farm-animal-card .farm-btn-buy {
+  font-family: inherit;
+  white-space: normal;
+  justify-content: center;
+  padding: 5px;
+  min-height: 34px;
+  overflow-wrap: anywhere;
+}
+.farm-animal-card .farm-btn-buy:disabled { opacity: .7; }
+#farm-sanctuary[hidden], .barn-detail [hidden] { display: none; }
+.barn-detail {
+  display: grid;
   min-width: 0;
-}
-
-.farm-animal-name {
-  font-size: 0.8rem;
-  font-weight: 600;
+  gap: 9px;
   color: #ffeab6;
+  font-size: .79rem;
+  font-variant-numeric: tabular-nums;
 }
-
-.farm-animal-count {
-  font-size: 0.68rem;
-  color: rgba(255, 234, 182, 0.5);
+.barn-detail header, .barn-price { display: flex; align-items: center; gap: 9px; }
+.barn-detail header .farm-animal-name { font-size: 1rem; }
+.barn-detail header > span { color: #e0be9b; }
+.barn-detail .farm-btn { font-family: inherit; white-space: normal; min-height: 34px; }
+.barn-detail [data-back] { color: #ffda95; background: #593923; border-color: #976331; }
+.barn-detail .farm-btn-buy { margin-left: auto; overflow-wrap: anywhere; }
+.barn-hero {
+  display: grid;
+  grid-template-columns: min(32%, 180px) minmax(0, 1fr);
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid #fccb7245;
+  background: linear-gradient(110deg, #674129, #3c231a);
+  align-items: center;
 }
-
+.barn-portrait { position: relative; overflow: hidden; }
+.barn-portrait canvas { image-rendering: pixelated; display: block; width: 100%; }
+.barn-portrait div {
+  position: absolute;
+  bottom: 3%;
+  left: 47%;
+  width: 42%;
+  overflow: hidden;
+  animation: barn-stroll 7s ease-in-out infinite;
+}
+.barn-portrait div canvas { width: 400%; animation: barn-stride .8s steps(4) infinite; }
+@keyframes barn-stride { to { transform: translateX(-100%); } }
+@keyframes barn-stroll {
+  0%, 100% { transform: translateX(14%); }
+  49.9% { transform: translateX(-55%); }
+  50% { transform: translateX(-55%) scaleX(-1); }
+  99.9% { transform: translateX(14%) scaleX(-1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .barn-portrait div, .barn-portrait div canvas { animation: none; }
+}
+.barn-metrics {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  padding: 10px 18px;
+  color: #e7cda5;
+  gap: 7px;
+}
+.barn-metrics { text-align: left; }
+.barn-metrics b { text-align: right; color: #fff3d4; }
+.barn-metrics [data-rate] { color: #b6e695; }
+.barn-metrics small { grid-column: 1 / -1; color: #ffd285; }
+.barn-metrics small:empty { display: none; }
+.barn-nav, .barn-sales { display: flex; gap: 5px; }
+.barn-nav button {
+  flex: 1;
+  background: #2c1810;
+  border: 1px solid #ffebb621;
+  border-radius: 8px;
+  color: #e7cda5;
+  font: inherit;
+  min-height: 36px;
+  cursor: pointer;
+}
+.barn-nav button:is(:hover, [aria-pressed=true]) {
+  color: #ffdb95;
+  border-color: #fccb7299;
+  background: #674127;
+}
+.barn-nav .ready::after { content: " ✦"; color: #ffce68; }
+.barn-page {
+  display: grid;
+  gap: 9px;
+  padding: 11px;
+  border-radius: 10px;
+  background: #ffebb60a;
+  border: 1px solid #ffebb61c;
+}
+.barn-price { justify-content: space-between; color: #e7cda5; }
+#barn-overview .barn-stock { text-align: left; }
+.barn-steps {
+  display: grid;
+  gap: 5px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  text-align: left;
+  color: #c8ae92;
+}
+.barn-steps li::before { content: "○"; margin-right: 7px; }
+.barn-steps .complete { color: #b6e695; }
+.barn-steps .complete::before { content: "✓"; }
+.barn-steps .current { color: #ffda95; }
+.barn-steps .current::before { content: "●"; }
+@container (min-width: 640px) {
+  .barn-metrics { grid-template-columns: repeat(3, 1fr); text-align: center; }
+  .barn-metrics b { grid-row: 2; text-align: center; font-size: .95rem; }
+  .barn-metrics small { grid-row: 3; margin-top: 6px; }
+}
+.barn-sales button { flex: 1; }
+.barn-sales [data-surplus]:enabled { color: #252313; background: #b6df87; }
+.barn-detail [data-stall] { color: #ffdb95; background: #674127; border-color: #9c6842; }
+#barn-animals { min-width: 0; }
+.farm-herd-traits { text-align: left; }
+.farm-herd-traits summary { cursor: pointer; color: #ffda95; padding: 4px; }
+.farm-herd-traits strong, .farm-animal-contribution b { color: #b6e695; }
+.farm-herd-traits small { display: block; margin: 4px; color: #e7cda5; }
+.farm-herd-trait-list { display: grid; gap: 4px; }
+.farm-herd-trait {
+  display: grid;
+  grid-template-columns: minmax(0, 100px) 32px minmax(0, 1fr);
+  align-items: center;
+  gap: 5px;
+  background: #ffebb609;
+  padding: 5px;
+  border-radius: 5px;
+  font-size: .69rem;
+  overflow-wrap: anywhere;
+}
+.farm-herd-trait > :first-child { justify-self: start; }
+.farm-animal-contribution { display: flex; flex-wrap: wrap; gap: 3px 14px; color: #dfc5a6; font-size: .67rem; text-align: left; }
+.farm-roster-name { overflow-wrap: anywhere; }
+.barn-detail .farm-roster-info { text-align: left; }
+@container (max-width: 425px) {
+  .farm-herd-trait { grid-template-columns: 1fr auto; }
+  .farm-herd-trait > :last-child { grid-column: 1 / -1; }
+  .barn-detail header { flex-wrap: wrap; }
+  .barn-limit.pending { padding-inline: 3px; }
+}
+.barn-detail .farm-roster { margin: 0; max-height: none; overflow: visible; }
+.barn-detail .farm-roster-row { display: grid; grid-template-columns: 1fr auto; align-items: center; }
+.barn-detail .farm-roster-row[hidden] { display: none; }
+.barn-detail .farm-roster-name { font-size: .77rem; }
+.barn-detail .farm-feed-btn { font-size: .75rem; padding: 9px; }
+.barn-detail .farm-feed-btn:hover { border-color: #ffeab6; }
+.barn-detail button:focus-visible { outline: 2px solid #ffeab6; outline-offset: -2px; }
+@container (max-width: 500px) {
+  .barn-detail { font-size: .7rem; gap: 6px; }
+  .barn-detail header { gap: 5px; }
+  .barn-detail header .farm-animal-name { font-size: .8rem; }
+  .barn-detail .farm-btn { padding: 4px 7px; font-size: .68rem; }
+  .barn-nav { gap: 3px; }
+  .barn-nav button { padding: 2px; overflow-wrap: anywhere; }
+  .barn-metrics { grid-template-columns: 1fr 1.25fr; gap: 4px; padding: 7px; }
+  .barn-page { padding: 7px; }
+}
+@container (max-width: 650px) {
+  .farm-animal-card { grid-template-columns: minmax(0,1fr) 82px; gap: 2px; padding-right: 6px; }
+  .barn-summary {
+    grid-template-columns: 34px minmax(0,1fr) auto 12px;
+    grid-template-areas: "icon species rate manage" "icon stock stock manage";
+    gap: 2px 6px;
+    padding: 6px;
+    font-size: .67rem;
+  }
+  .farm-animal-icon { grid-area: icon; width: 34px; height: 34px; }
+  .barn-species { grid-area: species; gap: 1px 5px; }
+  .farm-animal-name { font-size: .75rem; }
+  .barn-summary .barn-stock { grid-area: stock; grid-template-columns: auto 1fr auto; }
+  .barn-summary .barn-stock .farm-progress { grid-column: 2; grid-row: 1; }
+  .barn-rate { grid-area: rate; max-width: 72px; }
+  .barn-manage { grid-area: manage; }
+  .barn-manage span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .barn-manage.ready::before { content: "✦"; position: absolute; transform: translateY(-11px); }
+  .farm-animal-card .farm-btn-buy { font-size: .65rem; }
+}
 .farm-animal-traits {
   display: flex;
   flex-wrap: wrap;
@@ -2722,37 +2962,6 @@ h3::after {
   border-color: rgba(206, 147, 216, 0.3);
 }
 
-.farm-animal-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  align-items: flex-end;
-}
-
-/* Animal header row with expand toggle */
-.farm-animal-header-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.farm-roster-toggle {
-  font-size: 0.62rem;
-  color: rgba(252, 203, 114, 0.6);
-  cursor: pointer;
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: rgba(252, 203, 114, 0.08);
-  border: 1px solid rgba(252, 203, 114, 0.12);
-  transition: all 0.15s ease;
-  user-select: none;
-}
-.farm-roster-toggle:hover {
-  color: #fccb72;
-  background: rgba(252, 203, 114, 0.15);
-  border-color: rgba(252, 203, 114, 0.25);
-}
-
 /* Individual animal roster */
 .farm-roster {
   display: flex;
@@ -2772,6 +2981,84 @@ h3::after {
 .farm-roster::-webkit-scrollbar-thumb {
   background: rgba(252, 203, 114, 0.2);
   border-radius: 2px;
+}
+
+.farm-roster-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 5px;
+}
+
+.farm-roster-controls :is(input, select) {
+  min-width: 0;
+  min-height: 34px;
+  padding: 4px 7px;
+  color: #ffeab6;
+  color-scheme: dark;
+  background: #312018;
+  border: 1px solid #9c6842;
+  border-radius: 5px;
+  font: inherit;
+}
+
+.farm-roster-controls input::placeholder { color: #d3b798; }
+.farm-roster-controls :is(input, select):focus-visible {
+  outline: 2px solid #ffeab6;
+  outline-offset: -2px;
+}
+
+.farm-roster-filters,
+.farm-roster-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.farm-roster-filters { margin: 3px 0; }
+.farm-roster-actions { justify-content: flex-end; }
+.farm-roster-actions .farm-btn { min-height: 28px; }
+.farm-roster-actions [data-animal-flag] { min-width: 28px; }
+.farm-roster :is([data-roster-filter], [data-animal-flag])[aria-pressed=true] {
+  background: #674127;
+  border-color: #fccb72;
+  color: #ffdb95;
+}
+
+.farm-roster-lock {
+  display: inline-block;
+  position: relative;
+  width: 10px;
+  height: 7px;
+  margin-top: 5px;
+  border: 1px solid currentColor;
+  border-radius: 2px;
+  vertical-align: middle;
+}
+.farm-roster-lock::before {
+  content: "";
+  position: absolute;
+  bottom: 100%;
+  inset-inline: 3px 0;
+  height: 4px;
+  border: 1px solid currentColor;
+  border-bottom: 0;
+  border-radius: 4px 4px 0 0;
+  transform: translateX(3px);
+}
+[data-animal-flag="locked"][aria-pressed=true] .farm-roster-lock::before {
+  inset-inline: 1px;
+  transform: none;
+}
+
+.farm-roster-list, .farm-roster-info { display: grid; gap: 3px; min-width: 0; }
+.farm-roster-empty { margin: 7px 0; text-align: center; color: #e7cda5; }
+.barn-detail .farm-roster-row { grid-template-columns: minmax(0, 1fr) auto; }
+
+@container (max-width: 425px) {
+  .farm-roster-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .farm-roster-controls input { grid-column: 1 / -1; }
+  .barn-detail .farm-roster-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 }
 
 .farm-roster-row {
@@ -2797,7 +3084,11 @@ h3::after {
 }
 
 .farm-roster-name {
+  padding: 0;
+  background: none;
+  border: 0;
   font-size: 0.68rem;
+  font-family: inherit;
   font-weight: 600;
   color: #ffeab6;
   cursor: pointer;
@@ -2868,17 +3159,6 @@ h3::after {
   font-style: italic;
 }
 
-.farm-trait-badge.more {
-  background: rgba(255, 234, 182, 0.06);
-  color: rgba(255, 234, 182, 0.4);
-  border-color: rgba(255, 234, 182, 0.1);
-}
-
-.farm-type-block {
-  display: flex;
-  flex-direction: column;
-}
-
 /* Progress bars */
 .farm-progress {
   width: 100%;
@@ -2894,71 +3174,6 @@ h3::after {
   background: linear-gradient(90deg, #81c784, #66bb6a);
   border-radius: 3px;
   transition: width 0.25s linear;
-}
-
-/* Storage section */
-.farm-storage-section {
-  background: rgba(44, 24, 16, 0.5);
-  border: 1px solid rgba(255, 234, 182, 0.12);
-  border-radius: 12px;
-  padding: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.farm-storage-section h4 {
-  font-size: 0.78rem;
-  color: #ffeab6;
-  margin: 0 0 4px 0;
-  font-weight: 700;
-}
-
-.farm-storage-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.farm-storage-icon {
-  width: 20px;
-  height: 20px;
-  border-radius: 4px;
-  flex-shrink: 0;
-}
-
-.farm-storage-label {
-  font-size: 0.68rem;
-  color: rgba(255, 234, 182, 0.5);
-  width: 48px;
-  flex-shrink: 0;
-}
-
-.farm-storage-bar-wrap {
-  flex: 1;
-  height: 8px;
-  background: rgba(255, 234, 182, 0.06);
-  border-radius: 4px;
-  overflow: hidden;
-}
-
-.farm-storage-bar-fill {
-  height: 100%;
-  background: linear-gradient(90deg, #fccb72, #ffeab6);
-  border-radius: 4px;
-  transition: width 0.25s linear;
-}
-
-.farm-storage-bar-fill.full {
-  background: linear-gradient(90deg, #fd9193, #e57373);
-}
-
-.farm-storage-text {
-  font-size: 0.62rem;
-  color: rgba(255, 234, 182, 0.5);
-  width: 50px;
-  text-align: right;
-  white-space: nowrap;
 }
 
 /* Farm buttons */
@@ -3054,10 +3269,6 @@ h3::after {
 
 .farm-feed-btn:hover {
   border-color: #ffeab6;
-}
-
-.farm-animal-grid {
-  container-type: inline-size;
 }
 
 @container (max-width: 430px) {
@@ -4232,9 +4443,6 @@ h3::after {
 
 /* Mobile responsive */
 @media (max-width: 768px) {
-  .farm-barn-layout {
-    grid-template-columns: 1fr;
-  }
   .farm-sell-grid {
     grid-template-columns: 1fr;
   }

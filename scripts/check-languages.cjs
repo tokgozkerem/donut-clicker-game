@@ -107,7 +107,8 @@ const languages = {
       g.farmState.animals[0].name = "Store";
       g.restoreMineSettings({event:"Gold Rush", left:3});
       g.openPanel("farm");
-      g.toggleAnimalRoster("chicken");
+      g.selectFarmTab("barn");
+      g.showBarnDetail("chicken","animals");
       g.updateFarmDisplay();
       if (!g.saveGame()) throw Error("save failed");
     });
