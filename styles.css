@@ -2073,11 +2073,43 @@ h3::after {
   height: 1px;
   margin: 6px 0; /* Üst ve alt boşluk */
 }
+/* Mine's default desktop footprint. Keep the frame stable across tabs and slide-out. */
+#footer-container[data-panel], #production-panel {
+  position: fixed;
+  inset: auto var(--store-width) 0 var(--options-width);
+  box-sizing: border-box;
+  width: auto;
+  height: min(616px, 92vh);
+  height: min(616px, 92dvh);
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  container-type: inline-size;
+  overscroll-behavior: contain;
+}
+@media (max-width: 1024px) {
+  #footer-container[data-panel], #production-panel {
+    inset-inline: 5%;
+  }
+}
+@media (max-width: 768px) {
+  #footer-container[data-panel], #production-panel {
+    inset-inline: 0;
+    height: 92vh;
+    height: 92dvh;
+  }
+}
+#footer-container[data-panel] { z-index: 2000; }
+#factory-panel, #farm-panel { height: 100%; }
+#farm-panel { overflow-y: auto; }
+@container (max-width: 640px) {
+  #baker-panel .baker-content { grid-template-columns: minmax(0, 1fr); }
+}
+
 #footer-container {
   position: fixed;
   bottom: 0;
-  width: 56%;
-  left: 22%;
   text-align: center;
   backdrop-filter: blur(15px);
   background: rgba(44, 24, 16, 0.92);
@@ -2106,6 +2138,7 @@ h3::after {
 
 .footer-panel {
   width: 100%;
+  min-height: 100%;
   color: #f5f5f5;
   position: relative;
   display: none;
@@ -2134,23 +2167,8 @@ h3::after {
    #ffeab6 cream, #2c1810 dark brown
    ======================================== */
 
-/* Keep the same bounds until the slide-out finishes. */
-@media (min-width: 1025px) {
-  #footer-container[data-panel="mine"] {
-    left: var(--options-width);
-    right: var(--store-width);
-    width: auto;
-  }
-}
 #footer-container[data-panel="mine"] {
-  z-index: 2000;
-  container-type: inline-size;
-  max-height: 92vh;
-  max-height: 92dvh;
   background: linear-gradient(160deg, #46291afc, #2c1810fc 65%);
-  padding: 0;
-  font-family: "Playpen Sans", cursive;
-  overscroll-behavior: contain;
 }
 #mine-panel {
   --gold: #fccb72;
@@ -2551,8 +2569,7 @@ h3::after {
 .farm-content {
   flex: 1;
   overflow-y: auto;
-  min-height: 200px;
-  max-height: 55vh;
+  min-height: 0;
 }
 
 .farm-tab-content {
@@ -4216,7 +4233,7 @@ h3::after {
 }
 
 /* Mobile responsive */
-@media (max-width: 768px) {
+@container (max-width: 768px) {
   .farm-sell-grid {
     grid-template-columns: 1fr;
   }
@@ -5215,9 +5232,7 @@ h3::after {
   #footer-container {
     position: fixed;
     bottom: 0;
-    width: 98%;
     text-align: center;
-    left: 0;
     background: rgba(255, 234, 182, 0.2);
     border-top: 2px solid rgba(255, 234, 182, 0.5);
     border-radius: 15px 15px 0 0;
@@ -6491,10 +6506,7 @@ input:checked + .slider:before {
 
   /* Footer container düzenlemesi */
   #footer-container {
-    width: 100%;
-    left: 0;
     border-radius: 15px 15px 0 0;
-    padding: 10px;
   }
 
   /* Panel içerik düzenlemeleri */
@@ -6512,11 +6524,6 @@ input:checked + .slider:before {
   .donut-container {
     width: 60%;
     margin: 0 auto;
-  }
-
-  #footer-container {
-    width: 90%;
-    left: 5%;
   }
 
   .baker-content {
@@ -7697,17 +7704,6 @@ html:not(.allow-ads) :is(.store-top-ad, .ad-container),
 }
 
 /* Living farm */
-#footer-container[data-panel="farm"] {
-  width: min(94%, 920px, max(620px, 112vh));
-  left: 50%;
-  translate: -50% 0;
-  max-height: 96dvh;
-  padding: 0;
-}
-/* Reserve room for both action rows above the bottom edge on short desktops. */
-#footer-container[data-panel="farm"]:has(#farm-overview:not(.hidden)) {
-  max-width: max(540px, calc((96dvh - 304px) * 16 / 9));
-}
 #farm-panel .farm-topbar { padding-right: 36px; }
 #close-farm-panel {
   display: flex;
@@ -7725,9 +7721,19 @@ body:has(#farm-panel:not(.hidden)) .quest-notification {
 #farm-panel .farm-kpi { color: #eed3ad; }
 #farm-panel .farm-mastery-badge { margin-left: auto; }
 #farm-panel .farm-tab { min-width: 0; padding: 7px 2px; overflow-wrap: anywhere; }
-#farm-panel .farm-content:has(#farm-overview:not(.hidden)) { max-height: none; min-height: 0; }
+#farm-panel .farm-content:has(#farm-overview:not(.hidden)) { container-type: size; }
 #farm-overview { gap: 6px; color: #ffeab6; font-size: 13px; }
-.pasture { position: relative; border-radius: 10px; overflow: hidden; border: 2px solid #98673c; }
+.pasture {
+  /* Leave room for the action row below the 16:9 scene. */
+  width: 100%;
+  max-width: max(360px, calc((100cqh - 74px) * 16 / 9));
+  box-sizing: border-box;
+  margin-inline: auto;
+  position: relative;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 2px solid #98673c;
+}
 #farm-scene { display: block; width: 100%; }
 #farm-overview canvas { image-rendering: pixelated; }
 #farm-sky { display: none; }
@@ -7788,7 +7794,7 @@ body:has(#farm-panel:not(.hidden)) .quest-notification {
 #building-detail [data-sell] { color: #ffdf97; background: #63432d; border-color: #ae794a; }
 .farm-type-block:focus { outline: 2px solid #ffdf97; outline-offset: -2px; border-radius: 10px; }
 .farm-notification { pointer-events: none; }
-@media (max-width: 480px) {
+@container (max-width: 480px) {
   #farm-panel .farm-topbar { gap: 4px; }
   #farm-panel .farm-header-icon { width: 30px; height: 30px; }
   #close-farm-panel { top: 8px; }
@@ -7842,8 +7848,7 @@ body:has(#farm-panel:not(.hidden)) .quest-notification {
 .pasture-traits { color: #a7df98; }
 .pasture-stock, #pasture-barn { margin-left: auto; flex: none; }
 .pasture-stock progress { display: block; width: 100%; max-width: 116px; height: 9px; accent-color: #ffce80; }
-@media (max-width: 768px) {
-  #footer-container[data-panel="farm"] { width: 100%; }
+@container (max-width: 768px) {
   #farm-panel { padding: 6px; }
   #farm-panel .farm-tab { font-size: clamp(10px, 2.85vw, 12px); }
   #farm-panel .farm-tabs { gap: 2px; }
@@ -7958,9 +7963,6 @@ body:has(#farm-panel:not(.hidden)) .quest-notification {
   border-radius: 4px;
 }
 #garden-tip { font-size: 12px; color: #ffe4bb; margin-top: 6px; }
-#footer-container[data-panel="farm"]:has(.decorating) {
-  max-width: max(540px, calc((96dvh - 356px) * 16 / 9));
-}
 @media (max-width: 640px) {
   #garden-editor { padding: 4px; font-size: 11px; }
   .garden-tools, #garden-options > div { gap: 3px; }

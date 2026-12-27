@@ -293,6 +293,31 @@ const root = path.resolve(__dirname, "..");
       await page.evaluate(n => _game.showOfflineModal(90000, n), amount);
       assert.equal(await page.textContent("#offlineEarningsText"), expected + " donuts");
     }
+    // Compare settled outer frames, including the native Production dialog.
+    await page.addStyleTag({ content: "#footer-container { transition: none !important }" });
+    for (const [width, height] of [[1430, 707], [1025, 768], [820, 1180], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      const frames = await page.evaluate(() => {
+        const bounds = node => {
+          const { left, top, right, bottom } = node.getBoundingClientRect();
+          return [left, top, right, bottom];
+        };
+        const result = {};
+        for (const type of ["mine", "baker", "farm", "factory"]) {
+          _game.openPanel(type);
+          result[type] = bounds(document.getElementById("footer-container"));
+        }
+        _game.networkUI.open("dispatch");
+        const dialog = document.getElementById("production-panel");
+        result.dispatch = bounds(dialog);
+        dialog.close();
+        return result;
+      });
+      assert.equal(frames.mine[3], height);
+      for (const [type, frame] of Object.entries(frames)) {
+        assert.deepEqual(frame, frames.mine, type + " frame at " + width);
+      }
+    }
     assert.deepEqual(errors, []);
     console.log("Game sounds, click timing, economy, combo cleanup, panel pause and Canvas restore passed");
   } finally {
