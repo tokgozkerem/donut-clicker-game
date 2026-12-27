@@ -73,6 +73,7 @@
   const has = (table, key) => typeof key === "string" && Object.hasOwn(table, key);
   const object = (v) => !!v && typeof v === "object" && !Array.isArray(v);
   const within = (value, max) => Number.isFinite(value) && value >= 0 && value <= max;
+  const remaining = (value, delta) => (value - delta < 1e-6 ? 0 : value - delta);
   const units = (value, max = Number.MAX_SAFE_INTEGER) =>
     Number.isSafeInteger(value) && within(value, max);
   const validRule = (r) =>
@@ -336,6 +337,14 @@
       this.game.invalidateProductionSnapshot();
       return true;
     }
+    press(expected) {
+      if (!expected?.total || expected.presses >= F.pressLimit) return false;
+      const line = this.state.lines.find((l) => l.queue[0] === expected);
+      if (!line) return false;
+      expected.presses = (expected.presses ?? 0) + 1;
+      if (this.applyWork(line, expected.total * F.pressFraction)) this.fillLines();
+      return true;
+    }
     work(product, mode = "balanced") {
       return (
         (jobs[product].seconds *
@@ -442,6 +451,15 @@
         const r = s.lines[i].rule;
         this.order(r.product, i, r.mode, true);
       }
+    }
+    // Both elapsed time and presses finish only the current order. Refill after
+    // all lines in this simulation step have released their outputs.
+    applyWork(line, amount) {
+      const job = line.queue[0];
+      job.left = remaining(job.left, amount);
+      if (job.left) return false;
+      this.complete(line.queue.shift());
+      return true;
     }
     complete(job) {
       const s = this.state,
@@ -692,7 +710,6 @@
         !s.enabled
       )
         return;
-      const remaining = (value, delta) => (value - delta < 1e-6 ? 0 : value - delta);
       if (s.active) {
         const a = s.active;
         a.extra += extra;
@@ -716,13 +733,7 @@
       }
       for (const line of s.lines) {
         const job = line.queue[0];
-        if (!job) continue;
-        job.left = remaining(job.left, economic * this.lineSpeed(job.rush));
-        if (!job.left) {
-          line.queue.shift();
-          this.complete(job);
-          refill = true;
-        }
+        if (job && this.applyWork(line, economic * this.lineSpeed(job.rush))) refill = true;
       }
       if (refill) this.fillLines();
       if (s.event) {

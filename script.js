@@ -5941,7 +5941,8 @@
       this.lastClickValue = clickValue;
 
       this.sounds.play("click");
-      if (now >= this.nextEffectTime && !this.reducedMotion.matches &&
+      // The Factory press shares click income and timing but draws its own feedback.
+      if (event && now >= this.nextEffectTime && !this.reducedMotion.matches &&
           document.getElementById("fx-enabled")?.checked &&
           !document.getElementById("fx-motion").checked) {
         this.nextEffectTime = now + 120;
@@ -5952,6 +5953,7 @@
       // next-frame feedback. Leave the shop and production on the HUD budget.
       this._counterDirty = true;
       this.updateDisplay(false);
+      return clickValue;
     }
 
     showUpgrades() {

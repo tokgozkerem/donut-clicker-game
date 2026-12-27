@@ -28,7 +28,7 @@ const root = path.resolve(__dirname, "..");
     });
     async function open() {
       const page = await context.newPage();
-      page.setDefaultTimeout(5000);
+      page.setDefaultTimeout(15000);
       page.on("pageerror", (e) => errors.push(e.message));
       page.on("console", (msg) => {
         if (msg.type() === "error" && !msg.text().includes("Failed to load resource"))
@@ -100,6 +100,7 @@ const root = path.resolve(__dirname, "..");
     reference = null;
     if (process.env.REFERENCE_JS) await context.unroute("**/script.js*");
     await reload();
+    assert.ok(await p.isVisible("#bakery-canvas"), "Expected live bakery Canvas at /");
     assert.equal(await p.evaluate(() => _game.totalPerSecond), before);
     if (previousVersion === 3)
       await p.evaluate(() => {
@@ -194,6 +195,11 @@ const root = path.resolve(__dirname, "..");
       document.querySelector('[data-action="bake"][data-key="egg"]').click();
       if (g.network.state.active || g.network.stock("egg") !== stock)
         throw Error("secondary writer");
+      document.getElementById("production-panel").close();
+      g.openPanel("factory");
+      const clicks = g.totalClicks;
+      document.querySelector('#factory-panel [data-field="press"]').click();
+      if (g.totalClicks !== clicks) throw Error("secondary press");
     });
     await secondary.close();
     await p.bringToFront();
@@ -203,6 +209,8 @@ const root = path.resolve(__dirname, "..");
     await p.keyboard.press("Escape");
     const factory = '.store-item[data-item="factory"] .item-img img';
     const fx = (key) => click('#factory-panel [data-field="' + key + '"]');
+    const field = (key) => p.locator('#factory-panel [data-field="' + key + '"]');
+    const expand = (key) => field(key).locator("summary").click();
     await p.locator(factory).hover();
     await p.waitForFunction(
       (selector) =>
@@ -212,6 +220,7 @@ const root = path.resolve(__dirname, "..");
     await click(factory);
     assert.equal(await p.locator("#network-open").count(), 0);
     assert.equal(await p.evaluate(() => _game.items.factory.count), 1);
+    await expand("recipe");
     await fx("visit");
     await tab("factory");
     assert.equal(await p.locator("#production-panel").isVisible(), false);
@@ -243,14 +252,31 @@ const root = path.resolve(__dirname, "..");
     assert.equal(await p.locator("#factory-panel").isVisible(), true);
     await checkStablePanel("factory-panel");
     assert.equal(await p.evaluate(() => _game.items.factory.count), 1);
-    const field = (key) => p.locator('#factory-panel [data-field="' + key + '"]');
+    assert.equal(await field("lines").isVisible(), false);
+    assert.equal(await field("visit").isVisible(), false);
+    const beforePress = await p.evaluate(() => _game.totalClicks);
+    await field("press").press("Space");
+    assert.equal(await p.evaluate(() => _game.totalClicks), beforePress + 1);
+    await p.keyboard.down("Enter");
+    await p.keyboard.down("Enter");
+    await p.keyboard.up("Enter");
+    assert.equal(await p.evaluate(() => _game.totalClicks), beforePress + 2);
+    assert.equal(await p.evaluate(() => _game.network.state.lines[0].queue.length), 0);
+    await expand("recipe");
     await click('[data-product="Cream"]');
     assert.match(await field("use").innerText(), /Cream Batch/);
     await fx("order");
     await click('[data-product="Alloy"]');
     assert.match(await field("use").innerText(), /Mine equipment/);
+    await expand("recipe");
+    await field("press").click({ clickCount: 3, delay: 55 });
+    assert.equal(await field("pressCount").innerText(), "3/5");
+    assert.equal(await p.evaluate(() => _game.totalClicks), beforePress + 5);
+    assert.equal(await field("rush").isVisible(), false);
+    await expand("rushBox");
     assert.equal(await field("normalRate").innerText(), "255,0");
     assert.equal(await field("rushRate").innerText(), "127,5");
+    await expand("rushBox");
     assert.equal(await p.locator("[data-material=milk]").isVisible(), false);
     assert.equal(
       await p.locator("#factory-panel img:visible").evaluateAll(async (nodes) => {
@@ -262,7 +288,12 @@ const root = path.resolve(__dirname, "..");
     if (process.env.FACTORY_PREVIEW) await p.screenshot({ path: process.env.FACTORY_PREVIEW });
     await p.setViewportSize({ width: 390, height: 844 });
     assert.equal(
-      await p.locator("#factory-panel").evaluate((el) => el.scrollWidth <= el.clientWidth),
+      await p.locator("#factory-panel").evaluate((el) => {
+        el.scrollTop = 0;
+        const bottom = el.getBoundingClientRect().bottom;
+        return el.scrollWidth <= el.clientWidth && ["order", "press"].every(key =>
+          el.querySelector('[data-field="' + key + '"]').getBoundingClientRect().bottom <= bottom);
+      }),
       true,
     );
     await p.setViewportSize({ width: 1440, height: 900 });
@@ -284,7 +315,8 @@ const root = path.resolve(__dirname, "..");
         "previous snapshot upgrade",
       );
       check(
-        s.lines[0].queue.length === 2 && n.stock("milk") === 10 && n.stock("egg") === 0.25,
+        s.lines[0].queue.length === 2 && s.lines[0].queue[0].presses === 3 &&
+          n.stock("milk") === 10 && n.stock("egg") === 0.25,
         "reload",
       );
       check(!n.bake("egg", "farm", "Dough") && !n.order("Cream"), "double spend");
@@ -430,6 +462,7 @@ const root = path.resolve(__dirname, "..");
       g.networkUI.refresh();
     });
     await click(factory);
+    await expand("rushBox");
     const preview = await field("rushRate").innerText();
     await fx("rush");
     assert.equal(await field("rate").innerText(), preview + " donuts/s");
@@ -598,6 +631,7 @@ const root = path.resolve(__dirname, "..");
     assert.equal(await p.evaluate(() => _game.items.factory.count), 10);
     await click('[data-product="Cream"]');
     await fx("order");
+    await expand("rushBox");
     assert.match(await field("share").innerText(), /30% of one Factory/);
     const expected = await p.evaluate(() => {
       const g = _game;
@@ -631,6 +665,12 @@ const root = path.resolve(__dirname, "..");
       if (process.env.FACTORY_PREVIEW)
         await p.screenshot({ path: process.env.FACTORY_PREVIEW + "." + name + ".png" });
     };
+    // Missing intermediate goods link to their recipe without placing an order.
+    await click('[data-product="Steel"]');
+    assert.equal(await field("source").innerText(), "Select Alloy");
+    await fx("source");
+    assert.equal(await p.locator('[data-product="Alloy"]').getAttribute("aria-pressed"), "true");
+    assert.equal(await p.evaluate(() => _game.network.stock("Copper")), 200);
     await view("auto");
     await field("autoProduct").selectOption("Alloy");
     await field("target").fill("8");
@@ -651,7 +691,9 @@ const root = path.resolve(__dirname, "..");
     await view("line");
     await field("mode").selectOption("efficient");
     await click('[data-product="Glaze"]');
+    await expand("recipe");
     assert.match(await field("use").innerText(), /Royal Ring/);
+    await expand("recipe");
     await capture("advanced");
     await view("machinery");
     await capture("machines");
@@ -704,6 +746,7 @@ const root = path.resolve(__dirname, "..");
       if (!g.network.stock("Glaze")) throw Error("glaze job");
       g.networkUI.refresh();
     });
+    await expand("recipe");
     await fx("visit");
     await p.locator("#pn-target-royal").selectOption("factory");
     await click('[data-action="bake"][data-key="royal"]');

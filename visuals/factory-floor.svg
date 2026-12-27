@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-100 0 680 190" width="680" height="190">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#6b4050"/><stop offset=".48" stop-color="#d07650"/><stop offset="1" stop-color="#ffc665"/>
+    </linearGradient>
+    <linearGradient id="copper">
+      <stop stop-color="#623026"/><stop offset=".24" stop-color="#cb6742"/><stop offset=".4" stop-color="#ffa974"/>
+      <stop offset=".55" stop-color="#da7444"/><stop offset="1" stop-color="#632c25"/>
+    </linearGradient>
+    <linearGradient id="steel" x2="0" y2="1">
+      <stop stop-color="#ffd398"/><stop offset=".09" stop-color="#a9775e"/><stop offset=".26" stop-color="#6d5148"/>
+      <stop offset=".8" stop-color="#392931"/><stop offset="1" stop-color="#936255"/>
+    </linearGradient>
+    <radialGradient id="pool">
+      <stop stop-color="#ffb639" stop-opacity=".85"/><stop offset=".64" stop-color="#e88138" stop-opacity=".27"/><stop offset="1" stop-color="#ffe458" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="brick" width="46" height="26" patternUnits="userSpaceOnUse">
+      <rect width="46" height="26" fill="#50282a"/>
+      <path d="M0 0H46M0 13H46M1 0V13M24 13V26" fill="none" stroke="#311922" stroke-width="2"/>
+      <path d="M3 2H44M0 15H21M26 15H46" stroke="#754034"/>
+    </pattern>
+    <pattern id="rollers" width="28" height="20" patternUnits="userSpaceOnUse" y="165">
+      <rect width="28" height="20" fill="#241923"/>
+      <circle cx="14" cy="10" r="9" fill="url(#steel)" stroke="#19111b"/>
+      <circle cx="14" cy="10" r="4" fill="#3c2b31" stroke="#bd8362"/>
+    </pattern>
+    <g id="bay">
+      <path d="M0 140V48a48 38 0 0 1 96 0V140" fill="url(#sky)" stroke="#291822" stroke-width="9"/>
+      <path d="M0 140V48a48 38 0 0 1 96 0V140" fill="none" stroke="#e19650" stroke-width="2"/>
+      <path d="M1 92h9V72h6v19h20V68h11V49h7v19h12v14h9V61h4v17h16v55H1" fill="#794043" opacity=".65"/>
+      <path d="M0 43H96M0 75H96M24 17V115M48 10V115M72 17V115" stroke="#462534" stroke-width="5"/>
+      <path d="M21 21V115M45 10V115M69 18V115M1 46H95M1 78H95" stroke="#e19650" opacity=".6"/>
+    </g>
+    <g id="pipe" stroke="#281720" stroke-width="2">
+      <rect x="-7" y="-2" width="14" height="150" fill="url(#copper)"/>
+      <path d="M-10 23H10V33H-10ZM-10 104H10V114H-10Z" fill="url(#steel)"/>
+    </g>
+    <g id="light">
+      <ellipse cy="28" rx="60" ry="58" fill="url(#pool)"/>
+      <path d="M0 0V22" stroke="#1b121c" stroke-width="4"/>
+      <ellipse cy="33" rx="10" ry="5" fill="#fff2a1"/>
+      <path d="M-16 32L-7 19H7L16 32Z" fill="url(#steel)" stroke="#211524" stroke-width="2"/>
+      <path d="M-16 33H16" stroke="#ffcd69" stroke-width="3"/>
+    </g>
+  </defs>
+  <rect x="-100" width="680" height="190" fill="url(#brick)"/>
+  <use href="#bay" x="48" y="8"/><use href="#bay" x="336" y="8"/>
+  <use href="#pipe" x="24"/><use href="#pipe" x="170"/><use href="#pipe" x="310"/><use href="#pipe" x="456"/>
+  <path d="M-100 -8Q85 81 198 -12M282 -12Q402 77 580 -8" fill="none" stroke="#211424" stroke-width="5"/>
+  <path d="M-100 0Q35 55 198 -12M282 -12Q440 52 580 0" fill="none" stroke="#36202a" stroke-width="3"/>
+  <rect x="-100" width="680" height="9" fill="url(#steel)"/>
+  <rect x="-100" y="132" width="680" height="20" fill="url(#steel)"/>
+  <rect x="-100" width="680" height="155" fill="#1e0f1b" opacity=".37"/>
+  <use href="#light" x="105"/><use href="#light" x="375"/>
+  <ellipse cx="240" cy="102" rx="136" ry="124" fill="url(#pool)"/>
+  <rect x="-100" y="149" width="680" height="41" fill="#241723"/>
+  <rect x="-100" y="163" width="680" height="27" fill="url(#steel)"/>
+  <rect x="-100" width="680" y="165" height="20" fill="url(#rollers)"/>
+</svg>

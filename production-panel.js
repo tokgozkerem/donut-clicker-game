@@ -513,9 +513,22 @@
         if (key === "farm") document.querySelector('.farm-tab[data-tab="barn"]').click();
         return;
       }
-      if (clicks > 1) return;
+      if (clicks > 1 && action !== "press") return;
       if (g.saveWritesBlocked || !g.canWriteSave())
         return text(status, "Saving unavailable. Use the original game tab.");
+      if (action === "press") {
+        // The normal click settles time first. Never pass its bonus to a replacement job.
+        const value = g.handleDonutClick();
+        if (value !== undefined && n.press(key)) {
+          if (!key.left) {
+            g.updateTotalPerSecond();
+            g.updateDisplay();
+          }
+          g.requestSave();
+          this.factory.refresh();
+        }
+        return value;
+      }
       g.settleBeforeMutation();
       const actions = {
         bake: () => n.bake(key, this.target(key), this.ingredient),

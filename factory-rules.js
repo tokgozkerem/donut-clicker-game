@@ -130,6 +130,8 @@
   const workFactor = (l) => (l ? 0.9 * 0.96 ** (l - 1) : 1);
   const capacity = (l) => (l ? 15 + 2 * (l - 1) : 10);
   const rushShare = (l) => (l ? (30 - 3 * (l - 1)) / 100 : 0.5);
+  const pressLimit = 5;
+  const pressFraction = 0.02;
   const autoLimit = (l) => 10 + 5 * l;
   const cycle = (l) => [0, 12, 10, 8, 7, 6][l];
   const lineCount = (count) => (count >= 50 ? 3 : count >= 15 ? 2 : count >= 1 ? 1 : 0);
@@ -221,7 +223,9 @@
           (j.mode !== "balanced" && count < 25) ||
           typeof j.festival !== "boolean" ||
           (j.festival && s.event?.route !== "industry") ||
-          (j.rush !== undefined && (pos !== 0 || j.rush !== true))
+          (j.rush !== undefined && (pos !== 0 || j.rush !== true)) ||
+          (j.presses !== undefined &&
+            (pos !== 0 || j.total === undefined || !units(j.presses, pressLimit) || !j.presses))
         )
           return false;
         const mode = modes[j.mode],
@@ -277,6 +281,8 @@
     workFactor,
     capacity,
     rushShare,
+    pressLimit,
+    pressFraction,
     autoLimit,
     cycle,
     lineCount,

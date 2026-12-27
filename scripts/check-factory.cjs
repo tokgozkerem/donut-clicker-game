@@ -175,7 +175,6 @@ assert.deepEqual(parallel(1), parallel(Infinity));
   assert.equal(n.state.lines[1].queue[0].product, "Cell");
   assert.equal(n.state.lines[0].queue.length, 0);
 }
-console.log("Factory rules, parallel simulation and automation passed");
 {
   const n = make(10);
   n.game.farmState.storage.milk = 4;
@@ -187,3 +186,82 @@ console.log("Factory rules, parallel simulation and automation passed");
   run(n, 100);
   assert.equal(n.stock("Cream"), 1);
 }
+{
+  const n = make(1);
+  assert(!n.press());
+  assert(n.order("Alloy") && n.order("Alloy"));
+  const [job, waiting] = n.state.lines[0].queue;
+  assert(!n.press(waiting) && !n.press({ ...job }));
+  waiting.presses = 1;
+  assert(!valid(n));
+  delete waiting.presses;
+  for (const count of [0, -1, 1.5, 6, "1", null]) {
+    job.presses = count;
+    assert(!valid(n));
+  }
+  delete job.presses;
+  for (let i = 0; i < 5; i++) assert(n.press(job));
+  assert.equal(job.presses, 5);
+  assert(Math.abs(job.left - 108) < 1e-6);
+  assert.equal(waiting.left, 120);
+  assert.equal(n.stock("Copper"), 188);
+  n.state = JSON.parse(JSON.stringify(n.state));
+  assert(valid(n));
+  const [saved, next] = n.state.lines[0].queue;
+  assert(!n.press(saved));
+  run(n, 108);
+  assert.equal(n.stock("Alloy"), 1);
+  assert.equal(next.left, 120);
+  assert.equal(next.presses, undefined);
+  delete next.total; // Older saves only stored the remaining work.
+  assert(valid(n) && !n.press(next));
+  next.presses = 1;
+  assert(!valid(n));
+  delete next.presses;
+  run(n, 120);
+  assert.equal(n.stock("Alloy"), 2);
+}
+{
+  const n = make(50);
+  n.state.products.Alloy = 1;
+  n.state.machines.recycler = 1;
+  n.state.scrap = 9;
+  assert(n.connect("processing") && n.startEvent("industry"));
+  assert(n.order("Alloy", 1, "mass") && n.order("Alloy", 1));
+  assert(n.order("Cell", 2));
+  const [job, next] = n.state.lines[1].queue;
+  const other = n.state.lines[2].queue[0];
+  assert(n.rush(job));
+  const duration = n.duration(job);
+  assert(n.press(job));
+  assert(Math.abs(n.duration(job) - duration * 0.98) < 1e-6);
+  run(n, n.duration(job) - 0.5);
+  const remaining = other.left;
+  const copper = n.stock("Copper");
+  assert(n.press(job) && !n.press(job));
+  assert.equal(n.finishedOrders, 1);
+  assert.equal(n.stock("Alloy"), 3);
+  assert.equal(n.stock("Copper"), copper + 1);
+  assert.equal(n.rushCount, 0);
+  assert(n.state.badge && n.state.extension && !next.festival);
+  assert.equal(other.left, remaining);
+  assert.equal(next.left, next.total);
+  assert(valid(n));
+}
+{
+  const n = make(30);
+  assert(n.configureLine(0, rule("Alloy", 2)));
+  assert(n.configureLine(1, rule("Steel", 1)));
+  const job = n.state.lines[0].queue[0];
+  run(n, 117.6);
+  assert(n.press(job) && !n.press(job));
+  const [alloy, steel] = n.state.lines.map((l) => l.queue[0]);
+  assert.equal(alloy.left, 120);
+  assert.equal(steel.left, 180);
+  assert.equal(n.stock("Alloy"), 0);
+  assert(n.press(alloy));
+  run(n, 300);
+  assert.equal(n.stock("Alloy"), 2);
+  assert.equal(n.stock("Steel"), 1);
+}
+console.log("Factory rules, press, parallel simulation and automation passed");

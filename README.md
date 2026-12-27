@@ -55,6 +55,18 @@ Some of the main technical work in the project includes:
 - Long-session performance optimizations
 - Responsive UI behavior across desktop and mobile
 
+## Factory press
+
+Open an owned Factory and press the donut with a click, tap, Enter or
+Space. Each press earns a regular manual click, even on an idle line.
+The first five presses on the selected line's current order each finish
+2% of its original work. For a standard 120-second Alloy order, that's up
+to 12 seconds saved. The bonus stays with that order across saves.
+
+The line runs unattended at its normal speed. Rush is a separate paid
+speed boost. Expand **Rush options** to compare output and time before
+activating it. **Recipe details** shows uses, input value and goal pinning.
+
 ## Version 1.8.0 · Industrial Evolution
 
 Open the Factory image. **Growth** shows the next milestone, warehouse

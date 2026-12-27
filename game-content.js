@@ -1010,7 +1010,7 @@ window.GameText = (() => {
     let data = {};
     try {
       if (next !== "en") {
-        const response = await fetch("locales/" + next + ".json?v=offline2");
+        const response = await fetch("locales/" + next + ".json?v=factory-press1");
         if (!response.ok) throw new Error(response.statusText);
         data = await response.json();
         if (!data || Array.isArray(data) || typeof data !== "object" ||
